@@ -1217,7 +1217,7 @@ export function HomeView(props: {
   const isPlaylist = !!profile && profile.site.endsWith("playlist");
   // Sites whose profiles are videos, where a resolution can be picked.
   const picksQuality =
-    !!profile && (isPlaylist || profile.by === "ytdlp" || ["YouTube", "TikTok", "Pornhub"].includes(profile.site));
+    !!profile && (isPlaylist || profile.by === "ytdlp" || ["YouTube", "TikTok", "Twitch", "Pornhub"].includes(profile.site));
   /** The name the profile shows, once looked up; until then the one in its link. */
   const listedName = playlist?.title.trim() || "";
   /** Whose profile it is, from both places that say: the site's own answer first, its page otherwise. */
@@ -1260,7 +1260,7 @@ export function HomeView(props: {
   /** "4,678 posts", "94.4K followers", "1.2M likes", "Joined Dec 2017": each only where the site says.
    *  A count the page wrote rounded ("32K") stays rounded. */
   const exact = (n: number) => (who?.rounded ? short(n) : num(n));
-  const videoSite = !!profile && ["YouTube", "TikTok", "Pornhub"].includes(profile.site);
+  const videoSite = !!profile && ["YouTube", "TikTok", "Twitch", "Pornhub"].includes(profile.site);
   const numbers: [string, string][] = who
     ? ([
         who.posts != null

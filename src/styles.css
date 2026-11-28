@@ -2770,8 +2770,249 @@ select:disabled {
   user-select: none;
 }
 
-.item-downloading {
+/* The file on its way: the row itself is its progress bar. The row is the
+   track; over it lies the same row again in white on a flat bar of the
+   theme's accent (.item-fill), which reaches as far as the file is
+   (--item-fill, from 0 to 1, set by Detail.tsx). So the words are white on
+   the bar and keep their own colour on the track.
+
+   The bar comes in like water. Its front is one smooth, thin line of
+   waves, no two alike, and it is never the same twice: the waves drift
+   along the front, now quicker and now slower; they draw out longer and
+   close up again; they rise further and sink back; and the whole front
+   eases forwards and back. One flat colour, the bar's own, on the track;
+   over it runs a thin shine. */
+@property --item-fill {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+/* how far the whole front has eased ahead of where the file is, or back */
+@property --item-surge {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+/* how far along the front the waves have drifted: 1 is once round */
+@property --item-roll {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+/* how far the waves have swayed back or on from where their drift has them */
+@property --item-sway {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* how long the run of waves is drawn out, before it repeats */
+@property --item-stretch {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 180px;
+}
+
+/* how far along the bar the shine has run: 0 before its start, 1 past its front */
+@property --item-shine {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+/* how far the waves reach out from the front */
+@property --item-reach {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 10px;
+}
+
+.item.item-downloading,
+.item.item-downloading:hover {
+  position: relative;
+  isolation: isolate;
+  border-radius: var(--r-md);
   background: var(--accent-soft);
+  /* the bar moves on smoothly from one reading to the next */
+  transition: --item-fill 700ms linear;
+}
+
+/* (with the list's own way of bringing a row in, which it must not replace) */
+.items-list .item.item-filling {
+  animation:
+    rise-in 300ms var(--ease-out) backwards,
+    item-surge 5.2s ease-in-out infinite alternate;
+}
+
+/* The bar is cut to the shape of the water: a plain part, then one strip
+   of waves at the front. The strip is a long run of crests and troughs of
+   different heights and lengths (about 180px before it repeats, in a row
+   36px tall); being one line, it has no points where waves cross. */
+.item-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  /* the bar sits just inside the track */
+  clip-path: inset(2px round calc(var(--r-md) - 2px));
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 180' preserveAspectRatio='none'%3E%3Cpath d='M0 0H12C12 8 18 8 18 16C18 25 10 25 10 34C10 41 15 41 15 48C15 59 9 59 9 70C9 78 20 78 20 86C20 97 13 97 13 108C13 115 17 115 17 122C17 134 10 134 10 146C10 155 21 155 21 164C21 172 12 172 12 180H0Z'/%3E%3C/svg%3E"), linear-gradient(#000, #000);
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 180' preserveAspectRatio='none'%3E%3Cpath d='M0 0H12C12 8 18 8 18 16C18 25 10 25 10 34C10 41 15 41 15 48C15 59 9 59 9 70C9 78 20 78 20 86C20 97 13 97 13 108C13 115 17 115 17 122C17 134 10 134 10 146C10 155 21 155 21 164C21 172 12 172 12 180H0Z'/%3E%3C/svg%3E"), linear-gradient(#000, #000);
+  -webkit-mask-repeat: repeat-y, no-repeat;
+  mask-repeat: repeat-y, no-repeat;
+  -webkit-mask-size:
+    var(--item-reach) var(--item-stretch),
+    calc((100% - 4px) * var(--item-fill) - 2px + var(--item-surge)) 100%;
+  mask-size:
+    var(--item-reach) var(--item-stretch),
+    calc((100% - 4px) * var(--item-fill) - 2px + var(--item-surge)) 100%;
+  -webkit-mask-position:
+    calc(var(--item-fill) * 100% + (var(--item-reach) - 4px) * var(--item-fill) + 2px - var(--item-reach) * 0.625 + var(--item-surge))
+      calc(var(--item-roll) * var(--item-stretch) + var(--item-sway)),
+    0 0;
+  mask-position:
+    calc(var(--item-fill) * 100% + (var(--item-reach) - 4px) * var(--item-fill) + 2px - var(--item-reach) * 0.625 + var(--item-surge))
+      calc(var(--item-roll) * var(--item-stretch) + var(--item-sway)),
+    0 0;
+  /* movements of different lengths, so they never line up the same way */
+  animation:
+    item-roll 11s linear infinite,
+    item-sway 6.1s ease-in-out infinite alternate,
+    item-stretch 7.3s ease-in-out infinite alternate,
+    item-reach 4.7s ease-in-out infinite alternate,
+    item-shine 3.8s ease-in-out infinite;
+}
+
+@keyframes item-surge {
+  from {
+    --item-surge: -1.5px;
+  }
+  to {
+    --item-surge: 2px;
+  }
+}
+
+@keyframes item-roll {
+  to {
+    --item-roll: 1;
+  }
+}
+
+@keyframes item-sway {
+  from {
+    --item-sway: -15px;
+  }
+  to {
+    --item-sway: 15px;
+  }
+}
+
+@keyframes item-stretch {
+  from {
+    --item-stretch: 140px;
+  }
+  to {
+    --item-stretch: 215px;
+  }
+}
+
+@keyframes item-reach {
+  from {
+    --item-reach: 7px;
+  }
+  to {
+    --item-reach: 14px;
+  }
+}
+
+.item-fill {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  padding: inherit;
+  /* The theme's accent, flat, and over it a shine: a thin slanting band of
+     light that comes in at the start of the bar, runs along it to the
+     waves at its front and out past them (--item-shine, from 0 to 1), then
+     waits a moment and comes again. It is cut by the waves as the bar is,
+     and lies under the words. */
+  background:
+    linear-gradient(105deg, rgba(255, 255, 255, 0) 30%, rgba(255, 255, 255, 0.2) 50%, rgba(255, 255, 255, 0) 70%) no-repeat
+      calc(var(--item-shine) * var(--item-fill) * 100% + (2 * var(--item-shine) - 1) * 56px) 0 / 56px 100%,
+    var(--accent-solid);
+  color: #fff;
+}
+
+@keyframes item-shine {
+  from {
+    --item-shine: 0;
+  }
+  /* across in the first part of its time; the rest is the wait */
+  62%,
+  to {
+    --item-shine: 1;
+  }
+}
+
+/* Right to left the bar fills from the other side, with a plain edge. */
+[dir="rtl"] .item-fill {
+  -webkit-mask-image: none;
+  mask-image: none;
+  clip-path: inset(2px 2px 2px calc(2px + (100% - 4px) * (1 - var(--item-fill))) round calc(var(--r-md) - 2px));
+  animation: none;
+}
+
+.item-downloading .item-fill .item-index,
+.item-downloading .item-fill .item-title,
+.item-downloading .item-fill .item-state,
+.item-downloading .item-fill .item-reveal {
+  color: #fff;
+}
+
+.item-downloading .item-fill .item-net {
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.item-downloading .item-fill .item-thumb-empty {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+
+/* How much of it is here; how far that is in percent shows in its place
+   while the row is pointed at (or focused). Both sit in one cell, so the
+   row keeps its width when they swap. */
+.item-progress {
+  display: inline-grid;
+  justify-items: end;
+}
+
+.item-progress > span {
+  grid-area: 1 / 1;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.item-progress > .item-pct,
+.item:hover .item-progress > .item-size,
+.item:focus-visible .item-progress > .item-size {
+  opacity: 0;
+}
+
+.item:hover .item-progress > .item-pct,
+.item:focus-visible .item-progress > .item-pct {
+  opacity: 1;
+}
+
+/* Without motion the bar still fills, behind a sea that stays still. */
+@media (prefers-reduced-motion: reduce) {
+  .item.item-downloading {
+    transition: none;
+  }
+
+  .items-list .item.item-filling,
+  .item-fill {
+    animation: none;
+  }
 }
 
 .item-downloading .item-title {

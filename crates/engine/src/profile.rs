@@ -99,6 +99,20 @@ pub(crate) fn detect(link: &str) -> Option<ProfileRef> {
             ((one || tab) && !reserved.contains(&lower.as_str())).then(|| found("X", first))?
         }
         "tiktok.com" => (one && first.starts_with('@')).then(|| found("TikTok", first))?,
+        // A Twitch channel, by its own link or its "/videos" page: the
+        // videos it has kept, which yt-dlp fetches (see `listed_link`).
+        "twitch.tv" => {
+            let reserved = [
+                "directory", "videos", "video", "p", "settings", "subscriptions", "inventory", "wallet", "friends",
+                "downloads", "jobs", "turbo", "search", "login", "signup", "prime", "store", "drops", "privacy",
+                "team", "popout", "moderator", "u", "embed", "collections", "broadcast", "activate", "legal",
+            ];
+            let channel = one || (segments.len() == 2 && segments[1].eq_ignore_ascii_case("videos"));
+            let named = (2..=25).contains(&first.len()) && first.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+            (channel && named && !reserved.contains(&lower.as_str()))
+                .then(|| found("Twitch", first))?
+                .map(|channel| ProfileRef { by: Some(Fetcher::Ytdlp), ..channel })
+        }
         "youtube.com" => {
             if lower == "playlist" {
                 // A playlist is fetched whole too, into a folder of its own.
@@ -147,6 +161,20 @@ pub(crate) fn detect(link: &str) -> Option<ProfileRef> {
             }
             None
         }
+    }
+}
+
+/// The address a profile's list is asked for at: the link itself, but for
+/// a Twitch channel. A channel's own link ("twitch.tv/someone") is the page
+/// of its live broadcast, and has nothing to give while the channel is off
+/// the air ("The channel is not currently live"); the videos it has kept
+/// are listed under "/videos".
+pub(crate) fn listed_link(link: &str) -> String {
+    let channel = detect(link).filter(|profile| profile.site == "Twitch");
+    let parts = reqwest::Url::parse(link.trim()).ok().and_then(|url| Some(url.path_segments()?.filter(|s| !s.is_empty()).count()));
+    match (channel, parts) {
+        (Some(channel), Some(1)) => format!("https://www.twitch.tv/{}/videos", channel.name),
+        _ => link.to_string(),
     }
 }
 
@@ -1051,7 +1079,7 @@ async fn listed_info(inner: &Arc<Inner>, url: &str) -> Result<PlaylistInfo, Stri
     let mut cmd = command(&tool);
     cmd.args(["--encoding", "utf-8", "--no-colors", "--flat-playlist", "-J"]);
     inner.add_sign_in(&mut cmd, None, &crate::ProxyChoice::Default);
-    cmd.arg("--").arg(url).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.arg("--").arg(listed_link(url)).stdout(Stdio::piped()).stderr(Stdio::piped());
     let child = cmd.spawn().map_err(|e| format!("could not start yt-dlp: {e}"))?;
     let out = tokio::time::timeout(Duration::from_secs(60), child.wait_with_output())
         .await
@@ -1087,7 +1115,7 @@ async fn playlist_title(inner: &Arc<Inner>, live: &Arc<Live>, tool: &Path, url: 
         "%(playlist_title)s",
     ]);
     inner.add_sign_in(&mut cmd, None, &live.route());
-    cmd.arg("--").arg(url).stdout(Stdio::piped()).stderr(Stdio::null());
+    cmd.arg("--").arg(listed_link(url)).stdout(Stdio::piped()).stderr(Stdio::null());
     let child = cmd.spawn().ok()?;
     let out = tokio::select! {
         _ = live.cancel.cancelled() => return None,
@@ -1218,7 +1246,7 @@ async fn list_items(inner: Arc<Inner>, live: Arc<Live>, id: u64, tool: PathBuf, 
         cmd.arg("--playlist-end").arg(n);
     }
     inner.add_sign_in(&mut cmd, None, &live.route());
-    cmd.arg("--").arg(&url).stdout(Stdio::piped()).stderr(Stdio::null());
+    cmd.arg("--").arg(listed_link(&url)).stdout(Stdio::piped()).stderr(Stdio::null());
     let Ok(child) = cmd.spawn() else { return };
     let out = tokio::select! {
         _ = live.cancel.cancelled() => return,
@@ -1899,6 +1927,13 @@ pub(crate) async fn run(
             "--newline",
             "--progress-template",
             PROGRESS_TEMPLATE,
+            // A broadcast that is still going out is left alone: a channel
+            // on the air lists it among its videos (on Twitch, first), and
+            // fetching it means recording it for as long as it runs, with
+            // nothing to say how far along it is. What the channel has
+            // kept is what a profile download is for.
+            "--match-filters",
+            "!is_live",
             "--continue",
             "-o",
             // A playlist keeps its order in the file names.
@@ -1959,7 +1994,7 @@ pub(crate) async fn run(
     if by_ytdlp {
         cmd.arg("--");
     }
-    cmd.arg(&rec.url);
+    cmd.arg(listed_link(&rec.url));
 
     let mut child = cmd
         .stdout(Stdio::piped())
@@ -2150,6 +2185,16 @@ mod tests {
         is("https://twitter.com/nasa/media", "X", "nasa");
         is("https://www.tiktok.com/@someone", "TikTok", "someone");
         is("https://www.youtube.com/@channel/videos", "YouTube", "channel");
+        is("https://www.twitch.tv/some_one", "Twitch", "some_one");
+        is("https://twitch.tv/some_one/videos?filter=archives", "Twitch", "some_one");
+        // a Twitch channel's videos are yt-dlp's to fetch, and are listed under "/videos"
+        assert!(uses_ytdlp(&detect("https://www.twitch.tv/some_one").unwrap()));
+        assert_eq!(listed_link("https://www.twitch.tv/some_one"), "https://www.twitch.tv/some_one/videos");
+        assert_eq!(listed_link("https://m.twitch.tv/some_one/?lang=en"), "https://www.twitch.tv/some_one/videos");
+        // a link that already says which videos, and any other site's, is asked for as it is
+        assert_eq!(listed_link("https://www.twitch.tv/some_one/videos?filter=archives"), "https://www.twitch.tv/some_one/videos?filter=archives");
+        assert_eq!(listed_link("https://www.youtube.com/@channel"), "https://www.youtube.com/@channel");
+        assert_eq!(listed_link("not a link"), "not a link");
         is("https://www.youtube.com/channel/UCabc", "YouTube", "UCabc");
         is("https://youtube.com/playlist?list=PLabc123&si=xyz", "YouTube playlist", "PLabc123");
         is("https://www.youtube.com/playlist?list=PLabc123", "YouTube playlist", "PLabc123");
@@ -2171,6 +2216,12 @@ mod tests {
             "https://x.com/nasa/status/123",
             "https://x.com/home",
             "https://www.tiktok.com/@someone/video/123",
+            // one Twitch video, one clip, a list of everyone's, and Twitch's own pages
+            "https://www.twitch.tv/videos/123456789",
+            "https://www.twitch.tv/some_one/clip/SomeClipName",
+            "https://www.twitch.tv/directory/all",
+            "https://www.twitch.tv/settings",
+            "https://www.twitch.tv/",
             "https://www.youtube.com/watch?v=abc",
             // one video opened from a playlist is still one video
             "https://www.youtube.com/watch?v=abc&list=PLabc123",

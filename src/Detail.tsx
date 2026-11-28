@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import {
   Check,
@@ -299,6 +299,15 @@ function ItemList({ d }: { d: Download }) {
       : item.state === "downloading" && current?.total
         ? exactPct(current.downloaded, current.total)
         : null;
+  /** How much of a file that is on its way is in, and its full size where known. */
+  const sizeOf = (item: DownloadItem): string | null =>
+    item.downloaded != null && item.size
+      ? `${formatBytes(item.downloaded)} / ${formatBytes(item.size)}`
+      : current && current.total
+        ? `${formatBytes(current.downloaded)} / ${formatBytes(current.total)}`
+        : current && current.downloaded > 0
+          ? formatBytes(current.downloaded)
+          : null;
   const shown = pointed && items[pointed.index];
   // Every file's engine together, while a torrent downloads file by file.
   const nets = items.map((item) => item.net).filter((net): net is FileNet => net != null);
@@ -322,31 +331,25 @@ function ItemList({ d }: { d: Download }) {
       <ol className="items-list" onScroll={() => setPointed(null)}>
         {items.slice(0, ITEMS_SHOWN).map((item, i) => {
           const pct = pctOf(item);
+          // The file on its way: its row is its progress bar, filling from
+          // the start as it comes in, and says how much of it is here; how
+          // far that is in percent shows while the row is pointed at.
+          const running = item.state === "downloading";
+          const size = running ? sizeOf(item) : null;
+          // something of it is in: its bar has begun to fill
+          const filling = running && pct != null && pct > 0;
           const point = (e: { currentTarget: HTMLElement }) =>
             setPointed({ index: i, row: e.currentTarget.getBoundingClientRect() });
-          return (
-            <li
-              key={i}
-              className={`item item-${item.state}`}
-              tabIndex={0}
-              onMouseEnter={point}
-              onMouseLeave={() => setPointed(null)}
-              onFocus={point}
-              onBlur={() => setPointed(null)}
-              onDoubleClick={item.path ? () => api.openItem(d.id, i).catch(fail) : undefined}
-              onKeyDown={
-                item.path
-                  ? (e) => {
-                      if (e.key === "Enter" && e.target === e.currentTarget) api.openItem(d.id, i).catch(fail);
-                    }
-                  : undefined
-              }
-            >
+          // What the row shows. A file on its way has it twice: as it is, and
+          // again in white on the filled part of its bar (`filled`), which is
+          // cut to how far the file is.
+          const face = (filled: boolean) => (
+            <>
               <span className="item-index">{i + 1}</span>
               <ItemPicture item={item} />
               <span className="item-main">
                 <span className="item-title">{item.title}</span>
-                {item.downloaded != null && item.size != null && (
+                {!running && item.downloaded != null && item.size != null && (
                   <span className="item-bar" aria-hidden="true">
                     <span style={{ width: `${pct ?? 0}%` }} />
                   </span>
@@ -359,15 +362,21 @@ function ItemList({ d }: { d: Download }) {
                     {item.size != null ? `${formatBytes(item.size)} ` : ""}
                     <Check size={14} strokeWidth={2.5} aria-label={t.detail.items.doneMark} />
                   </>
-                ) : pct != null && (item.state === "downloading" || pct > 0) ? (
+                ) : running && size && pct != null ? (
+                  <span className="item-progress">
+                    <span className="item-size">{size}</span>
+                    <span className="item-pct">{pctText(pct, PCT_DIGITS)}</span>
+                  </span>
+                ) : running ? (
+                  // its full size is not known yet: there is no percentage to show
+                  (size ?? t.detail.items.state.downloading)
+                ) : pct != null && pct > 0 ? (
                   pctText(pct, PCT_DIGITS)
-                ) : item.state === "downloading" ? (
-                  t.detail.items.state.downloading
                 ) : (
                   t.detail.items.state[item.state]
                 )}
               </span>
-              {item.path ? (
+              {item.path && !filled ? (
                 <button
                   type="button"
                   className="item-reveal"
@@ -382,7 +391,36 @@ function ItemList({ d }: { d: Download }) {
                   <FolderOpen size={15} strokeWidth={2} aria-hidden="true" />
                 </button>
               ) : (
-                <span className="item-reveal item-reveal-empty" aria-hidden="true" />
+                <span className="item-reveal item-reveal-empty" aria-hidden="true">
+                  {item.path && <FolderOpen size={15} strokeWidth={2} aria-hidden="true" />}
+                </span>
+              )}
+            </>
+          );
+          return (
+            <li
+              key={i}
+              className={`item item-${item.state}${filling ? " item-filling" : ""}`}
+              style={filling ? ({ "--item-fill": (pct ?? 0) / 100 } as CSSProperties) : undefined}
+              tabIndex={0}
+              onMouseEnter={point}
+              onMouseLeave={() => setPointed(null)}
+              onFocus={point}
+              onBlur={() => setPointed(null)}
+              onDoubleClick={item.path ? () => api.openItem(d.id, i).catch(fail) : undefined}
+              onKeyDown={
+                item.path
+                  ? (e) => {
+                      if (e.key === "Enter" && e.target === e.currentTarget) api.openItem(d.id, i).catch(fail);
+                    }
+                  : undefined
+              }
+            >
+              {face(false)}
+              {filling && (
+                <span className="item-fill" aria-hidden="true" inert>
+                  {face(true)}
+                </span>
               )}
             </li>
           );

@@ -156,7 +156,16 @@ pub(crate) fn detect(link: &str) -> Option<ProfileRef> {
             if let Some(name) = host.strip_suffix(".tumblr.com") {
                 return segments.is_empty().then(|| found("Tumblr", name))?;
             }
-            if host.starts_with("pinterest.") {
+            // Pinterest, under any of its addresses: its own name with any
+            // ending ("pinterest.com", "pinterest.co.uk"), with or without a
+            // country in front ("in.pinterest.com", "br.pinterest.com").
+            let labels: Vec<&str> = host.split('.').collect();
+            let pinterest = labels.iter().position(|label| *label == "pinterest").is_some_and(|at| {
+                // what follows the name is an ending: ".com", or two short parts (".co.uk", ".com.au")
+                let ending = &labels[at + 1..];
+                at <= 1 && (ending.len() == 1 || (ending.len() == 2 && ending[0].len() <= 3 && ending[1].len() == 2))
+            });
+            if pinterest {
                 let reserved = ["pin", "search", "ideas", "today", "login", "explore"];
                 return (segments.len() <= 2 && !first.is_empty() && !reserved.contains(&lower.as_str()))
                     .then(|| found("Pinterest", first))?;
@@ -507,9 +516,10 @@ fn avatar_in_body(site: &str) -> bool {
 }
 
 /// Sites whose page is read past its head: for the profile's picture, or
-/// for the numbers, description and links its header shows (YouTube).
+/// for the numbers, description and links its header shows (YouTube), or
+/// because the site writes even its preview after its head (Pinterest).
 fn reads_body(site: &str) -> bool {
-    avatar_in_body(site) || site == "YouTube"
+    avatar_in_body(site) || site == "YouTube" || site == "Pinterest"
 }
 
 /// A cookie a site wants before it shows a page at all: an age check, or a
@@ -640,6 +650,9 @@ fn read_face(html: &str, profile: &ProfileRef) -> Face {
     }
     if profile.site == "YouTube" {
         read_youtube(html, &mut face);
+    }
+    if profile.site == "Pinterest" {
+        read_pinterest(html, profile, &mut face);
     }
     if face.about.is_none() && face.name.is_some() {
         face.about = described.iter().flatten().find_map(|text| bio_in(text));
@@ -807,6 +820,56 @@ fn read_youtube(html: &str, face: &mut Face) {
     }
     if let Some(first) = link.captures(html).and_then(|c| links_in(&c[1]).into_iter().next()) {
         face.links.push(first);
+    }
+}
+
+/// What a Pinterest profile's page says about whose it is. Pinterest writes
+/// the profile into its page as data (the script "__PWS_DATA__"), among the
+/// people whose pins the page shows: the one with the profile's own name is
+/// taken. From it come the name it shows, its picture (not Pinterest's
+/// stand-in for a profile without one), what it says about itself, and its
+/// pins, followers and following.
+fn read_pinterest(html: &str, profile: &ProfileRef, face: &mut Face) {
+    /// Every place the data describes the person called `name`.
+    fn whose<'a>(value: &'a serde_json::Value, name: &str, found: &mut Vec<&'a serde_json::Value>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                if map.get("username").and_then(|u| u.as_str()).is_some_and(|u| u.eq_ignore_ascii_case(name)) {
+                    found.push(value);
+                }
+                map.values().for_each(|v| whose(v, name, found));
+            }
+            serde_json::Value::Array(list) => list.iter().for_each(|v| whose(v, name, found)),
+            _ => {}
+        }
+    }
+    // the profile is in the blocks of data the page carries
+    let data: Vec<serde_json::Value> = ["id=\"__PWS_INITIAL_PROPS__\"", "id=\"__PWS_DATA__\""]
+        .iter()
+        .filter_map(|mark| {
+            let at = html.find(mark)?;
+            let start = at + html[at..].find('>')? + 1;
+            let end = start + html[start..].find("</script>")?;
+            serde_json::from_str(&html[start..end]).ok()
+        })
+        .collect();
+    // The page describes the profile in several places, some in a few words
+    // and one in full: each thing is taken from the first place that has it.
+    let mut places = Vec::new();
+    data.iter().for_each(|block| whose(block, &profile.name, &mut places));
+    let text = |key: &str| places.iter().find_map(|user| user.get(key).and_then(|v| v.as_str()).map(tidy).filter(|t| !t.is_empty()));
+    let number = |key: &str| places.iter().find_map(|user| user.get(key).and_then(|v| v.as_u64()));
+    face.name = text("full_name").or(face.name.take());
+    face.about = text("about").or(face.about.take());
+    // Pinterest's own picture for a profile that has none is no picture of whose it is.
+    let own = |p: &String| p.starts_with("https://") && !p.contains("/default_");
+    let picture = ["image_xlarge_url", "image_large_url", "image_medium_url"].iter().find_map(|key| text(key).filter(own));
+    face.picture = picture.or(face.picture.take());
+    face.posts = number("pin_count").or(face.posts);
+    face.followers = number("follower_count").or(face.followers);
+    face.following = number("following_count").or(face.following);
+    if face.followers.is_some() {
+        face.rounded = false;
     }
 }
 
@@ -2315,6 +2378,32 @@ mod tests {
         is("https://www.youtube.com/@channel/videos", "YouTube", "channel");
         is("https://www.twitch.tv/some_one", "Twitch", "some_one");
         is("https://www.threads.com/@some.one", "Threads", "some.one");
+        // Pinterest under a country's address is Pinterest all the same
+        is("https://in.pinterest.com/someone/", "Pinterest", "someone");
+        // its page, where the preview comes after the head and the profile is data among other people's
+        let page = r#"<html><head><title>x</title></head><body>
+            <meta content="Some One (someone) - Profile | Pinterest" data-app="true" name="og:title" property="og:title"/>
+            <meta content="https://s.pinimg.com/images/default_open_graph_1200.png" name="og:image" property="og:image"/>
+            <script id="__PWS_INITIAL_PROPS__" type="application/json">{"initialReduxState":{"pins":{"1":{"pinner":
+              {"username":"other.one","full_name":"Other One","follower_count":5,"pin_count":9,"image_xlarge_url":"https://i.pinimg.com/280x280_RS/other.jpg"}}},
+              "owner":{"username":"someone","full_name":"Some One","follower_count":97,"image_medium_url":"https://s.pinimg.com/images/user/default_75.png"},
+              "users":{"9":{"username":"SomeOne","full_name":" Some  One ","about":"Makes things.","follower_count":97,"following_count":0,"pin_count":1875,
+              "image_xlarge_url":"https://i.pinimg.com/280x280_RS/ab/cd/someone.jpg","image_medium_url":"https://i.pinimg.com/75x75_RS/ab/cd/someone.jpg"}}}}</script></body></html>"#;
+        let pinterest = ProfileRef { site: "Pinterest".into(), name: "someone".into(), by: None };
+        assert!(reads_body("Pinterest"));
+        let face = read_face(page, &pinterest);
+        assert_eq!((face.name.as_deref(), face.about.as_deref()), (Some("Some One"), Some("Makes things.")));
+        assert_eq!((face.posts, face.followers, face.following), (Some(1875), Some(97), Some(0)));
+        assert_eq!(face.picture.as_deref(), Some("https://i.pinimg.com/280x280_RS/ab/cd/someone.jpg"));
+        // a profile without a picture of its own: Pinterest's stand-in is not shown as one
+        let plain = page.replace("https://i.pinimg.com/280x280_RS/ab/cd/someone.jpg", "https://s.pinimg.com/images/user/default_280.png").replace("https://i.pinimg.com/75x75_RS/ab/cd/someone.jpg", "https://s.pinimg.com/images/user/default_75.png");
+        let face = read_face(&plain, &pinterest);
+        assert_eq!((face.name.as_deref(), face.picture.as_deref(), face.followers), (Some("Some One"), None, Some(97)));
+        // a page without the data still gives the name its preview has
+        let bare = read_face(r#"<meta content="Some One (someone) - Profile | Pinterest" property="og:title"/>"#, &pinterest);
+        assert_eq!((bare.name.as_deref(), bare.followers), (Some("Some One"), None));
+        is("https://www.pinterest.co.uk/someone/boards/", "Pinterest", "someone");
+        is("https://pinterest.com/someone", "Pinterest", "someone");
         is("https://threads.net/@someone/", "Threads", "someone");
         // a Threads profile is read by the app itself: neither program is asked
         assert!(!uses_ytdlp(&detect("https://www.threads.com/@someone").unwrap()));
@@ -2363,6 +2452,9 @@ mod tests {
             "https://www.pornhub.org/view_video.php?viewkey=abc123",
             "https://www.pornhub.org/model",
             "https://notpornhub.example.com/model/someone",
+            "https://pinterest.example.com/someone",
+            "https://a.b.pinterest.com/someone",
+            "https://in.pinterest.com/pin/123/",
             "https://www.youtube.com/playlist",
             "https://www.pinterest.com/pin/123/",
             "https://example.com/someone",

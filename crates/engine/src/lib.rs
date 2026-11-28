@@ -32,6 +32,7 @@ mod torrent;
 mod torrent_split;
 mod webseed;
 mod task;
+mod threads;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
@@ -2081,6 +2082,71 @@ fn delete_files(rec: &Record, delete_completed: bool) {
     }
 }
 
+/// One cookie's identity in a cookies file: its site, path and name. A site
+/// is the same with or without the dot in front (".youtube.com" and
+/// "youtube.com"): browsers and the sign-in window do not agree on writing it.
+fn cookie_identity(line: &str) -> Option<(String, String, String)> {
+    let line = line.strip_prefix("#HttpOnly_").unwrap_or(line);
+    if line.starts_with('#') {
+        return None;
+    }
+    let fields: Vec<&str> = line.split('\t').collect();
+    (fields.len() == 7 && !fields[0].is_empty() && !fields[5].is_empty())
+        .then(|| (fields[0].trim_start_matches('.').to_ascii_lowercase(), fields[2].to_string(), fields[5].to_string()))
+}
+
+/// A cookies file with every cookie in it once; `None` when none is there
+/// twice. A cookie kept twice, an older value beside the newer one, is sent
+/// twice, and a site that gets two different sign-ins at once answers with a
+/// page nobody can read (YouTube's then has none of what yt-dlp looks for:
+/// "KeyError('INNERTUBE_CONTEXT')"). The later line is the newer, and stays.
+pub(crate) fn without_twin_cookies(cookies: &str) -> Option<String> {
+    let mut newest = std::collections::HashMap::new();
+    for (n, line) in cookies.lines().enumerate() {
+        if let Some(cookie) = cookie_identity(line) {
+            newest.insert(cookie, n);
+        }
+    }
+    let kept: Vec<&str> = cookies
+        .lines()
+        .enumerate()
+        .filter(|(n, line)| cookie_identity(line).map_or(true, |cookie| newest[&cookie] == *n))
+        .map(|(_, line)| line)
+        .collect();
+    (kept.len() != cookies.lines().count()).then(|| kept.join("\n") + "\n")
+}
+
+#[cfg(test)]
+mod cookie_tests {
+    use super::*;
+
+    #[test]
+    fn a_cookie_kept_twice_is_handed_on_once_the_newer_one() {
+        let line = |site: &str, name: &str, value: &str| format!("{site}\tTRUE\t/\tTRUE\t1900000000\t{name}\t{value}");
+        let file = [
+            "# Netscape HTTP Cookie File".to_string(),
+            String::new(),
+            line(".youtube.com", "SID", "old"),
+            format!("#HttpOnly_{}", line(".youtube.com", "SIDCC", "old")),
+            line(".x.com", "auth_token", "kept"),
+            // the same two again, as another sign-in wrote them
+            line("youtube.com", "SID", "new"),
+            format!("#HttpOnly_{}", line("YouTube.com", "SIDCC", "new")),
+            // another path, and another site, are other cookies
+            format!("{}\tTRUE\t/embed\tTRUE\t0\tSID\tembed", ".youtube.com"),
+            line(".notyoutube.com", "SID", "other"),
+        ]
+        .join("\n");
+        let tidied = without_twin_cookies(&file).expect("two were there twice");
+        let values: Vec<&str> = tidied.lines().filter(|l| cookie_identity(l).is_some()).map(|l| l.rsplit('\t').next().unwrap()).collect();
+        assert_eq!(values, vec!["kept", "new", "new", "embed", "other"]);
+        assert!(tidied.starts_with("# Netscape HTTP Cookie File\n\n"), "what is not a cookie stays where it was");
+        // nothing twice: the file is left alone
+        assert_eq!(without_twin_cookies(&tidied), None);
+        assert_eq!(without_twin_cookies(""), None);
+    }
+}
+
 /// When a site could not be reached at all, says what to try next. Some
 /// networks answer DNS lookups for certain sites with an address that never
 /// responds; a browser with secure DNS still opens them.
@@ -2344,6 +2410,11 @@ impl Inner {
         // relay that looks names up the same way the app does.
         self.add_proxy(cmd, route);
         let saved = self.cookies_file();
+        // A cookie kept twice is sent twice (see `without_twin_cookies`):
+        // the file is put right before a tool is given it.
+        if let Some(tidied) = std::fs::read_to_string(&saved).ok().as_deref().and_then(without_twin_cookies) {
+            let _ = std::fs::write(&saved, tidied);
+        }
         if std::fs::metadata(&saved).map(|m| m.len() > 0).unwrap_or(false) {
             let own = scratch.map(|dir| dir.join(".rush-cookies.txt"));
             let file = match own {

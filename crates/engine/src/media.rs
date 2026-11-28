@@ -386,6 +386,10 @@ pub(crate) async fn info(inner: &Arc<Inner>, url: &str) -> Result<MediaInfo, Str
     if crate::x::is_post(url) {
         return crate::x::info(inner, url).await;
     }
+    // A Threads post: neither site program reads Threads; the app does (threads.rs).
+    if crate::threads::is_post(url) {
+        return crate::threads::info(inner, url).await;
+    }
     ytdlp_info(inner, url).await
 }
 
@@ -989,6 +993,10 @@ pub(crate) async fn run(
     // A post on X: yt-dlp first, then X's own service for embedded posts (x.rs).
     if crate::x::is_post(&rec.url) {
         return crate::x::run(inner, id, live, rec).await;
+    }
+    // A Threads post: neither site program reads Threads; the app does (threads.rs).
+    if crate::threads::is_post(&rec.url) {
+        return crate::threads::run(inner, id, live, rec).await;
     }
     run_ytdlp(inner, id, live, rec).await
 }

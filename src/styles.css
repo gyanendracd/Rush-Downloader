@@ -890,6 +890,15 @@ select:disabled {
   font-size: 13px;
 }
 
+/* The sign that the app is working something out (MorphLoader.tsx): a line
+   in the accent that is a circle, then an infinity sign, then a circle. */
+.morph-loader {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  color: var(--accent);
+}
+
 .video-looking .btn {
   margin-inline-start: 4px;
 }
@@ -2836,8 +2845,36 @@ select:disabled {
   isolation: isolate;
   border-radius: var(--r-md);
   background: var(--accent-soft);
+  /* the track is a piece of the app's glass: lit along its edge, as its
+     buttons and chips are */
+  box-shadow: var(--glass-edge-soft);
+  /* the bar's colour: the accent, as its filled buttons have it */
+  --item-bar: var(--accent-solid);
   /* the bar moves on smoothly from one reading to the next */
   transition: --item-fill 700ms linear;
+}
+
+/* On the dark theme that accent is a shade too light to carry white words
+   well (4.3 to 1); a little deeper, they read clearly (5.2 to 1). */
+:root[data-theme="dark"] .item.item-downloading {
+  --item-bar: color-mix(in srgb, var(--accent-solid) 90%, #000);
+}
+
+/* The row's focus ring is drawn over the bar, where the usual one would be
+   lost: white where it crosses the bar, the accent where it crosses the
+   track. */
+.item.item-downloading:focus-visible {
+  outline: none;
+}
+
+.item.item-downloading:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 0 3.5px #fff;
+  pointer-events: none;
 }
 
 /* (with the list's own way of bringing a row in, which it must not replace) */
@@ -2940,7 +2977,7 @@ select:disabled {
   background:
     linear-gradient(105deg, rgba(255, 255, 255, 0) 30%, rgba(255, 255, 255, 0.2) 50%, rgba(255, 255, 255, 0) 70%) no-repeat
       calc(var(--item-shine) * var(--item-fill) * 100% + (2 * var(--item-shine) - 1) * 56px) 0 / 56px 100%,
-    var(--accent-solid);
+    var(--item-bar);
   color: #fff;
 }
 
@@ -2979,6 +3016,10 @@ select:disabled {
   color: #fff;
 }
 
+.item-downloading .item-fill .item-thumb {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5);
+}
+
 /* How much of it is here; how far that is in percent shows in its place
    while the row is pointed at (or focused). Both sit in one cell, so the
    row keeps its width when they swap. */
@@ -2989,18 +3030,40 @@ select:disabled {
 
 .item-progress > span {
   grid-area: 1 / 1;
-  transition: opacity var(--dur-fast) var(--ease);
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur) var(--ease-out);
 }
 
-.item-progress > .item-pct,
+/* the one steps up and out as the other comes up into its place */
+.item-progress > .item-pct {
+  opacity: 0;
+  transform: translateY(5px);
+}
+
 .item:hover .item-progress > .item-size,
 .item:focus-visible .item-progress > .item-size {
   opacity: 0;
+  transform: translateY(-5px);
 }
 
 .item:hover .item-progress > .item-pct,
 .item:focus-visible .item-progress > .item-pct {
   opacity: 1;
+  transform: none;
+}
+
+/* "107 MB / 180 MB": what is here is the figure; what it is out of is its
+   measure, and steps back (in the same colour, lighter, never grey). */
+.item-got,
+.item-pct {
+  font-weight: 650;
+  letter-spacing: -0.005em;
+}
+
+.item-of {
+  font-weight: 500;
+  opacity: 0.72;
 }
 
 /* Without motion the bar still fills, behind a sea that stays still. */
@@ -3013,10 +3076,15 @@ select:disabled {
   .item-fill {
     animation: none;
   }
+
+  .item-progress > span {
+    transition: none;
+    transform: none;
+  }
 }
 
 .item-downloading .item-title {
-  font-weight: 550;
+  font-weight: 600;
 }
 
 .item-downloading .item-state {

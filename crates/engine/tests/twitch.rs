@@ -54,8 +54,13 @@ async fn a_channels_own_link_is_its_profile_not_its_live_broadcast() {
         println!("  saving into {:?}: {} items listed, {} bytes in so far", task.filename, items.len(), task.downloaded);
         println!("  fetching now: {} ({} of {:?} bytes)", current.name, current.downloaded, current.total);
         for (n, item) in items.iter().enumerate().take(3) {
-            println!("    {} {:?} {}", n + 1, item.state, item.title);
+            println!("    {} {:?} {} | picture {}", n + 1, item.state, item.title, item.thumbnail.is_some());
         }
+        // every video in the list comes with its picture, waiting or not
+        let pictured = items.iter().filter(|item| item.thumbnail.is_some()).count();
+        println!("  {pictured} of {} listed with a picture", items.len());
+        assert!(pictured * 10 >= items.len() * 9, "{pictured} of {}", items.len());
+        assert!(task.thumbnail.is_some(), "and the download has one of its own");
         assert_eq!(task.filename, who.name, "a folder named after the channel");
         engine.remove(id, true);
         tokio::time::sleep(Duration::from_millis(1500)).await;

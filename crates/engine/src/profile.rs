@@ -99,6 +99,8 @@ pub(crate) fn detect(link: &str) -> Option<ProfileRef> {
             ((one || tab) && !reserved.contains(&lower.as_str())).then(|| found("X", first))?
         }
         "tiktok.com" => (one && first.starts_with('@')).then(|| found("TikTok", first))?,
+        // A Threads profile ("/@someone"): the app reads its page itself (threads.rs).
+        "threads.com" | "threads.net" => crate::threads::profile_of(link).and_then(|name| found("Threads", &name)),
         // A Twitch channel, by its own link or its "/videos" page: the
         // videos it has kept, which yt-dlp fetches (see `listed_link`).
         "twitch.tv" => {
@@ -291,6 +293,10 @@ async fn profile_counts(inner: &Arc<Inner>, url: &str, profile: &ProfileRef) -> 
     let instagram = profile.site == "Instagram";
     if instagram && !crate::instagram::has_session(inner) {
         return instagram_public_counts(inner, profile).await;
+    }
+    // A Threads profile: what its own page carries for any visitor.
+    if profile.site == "Threads" {
+        return threads_counts(inner, profile).await;
     }
     let tool =find_tool("gallery-dl").ok_or("gallery-dl is not installed; install it under Settings, Advanced, Engines")?;
     let mut cmd = command(&tool);
@@ -616,7 +622,7 @@ fn read_face(html: &str, profile: &ProfileRef) -> Face {
     let own = profile.by.is_some()
         || matches!(
             profile.site.as_str(),
-            "Instagram" | "X" | "Facebook" | "DeviantArt" | "YouTube" | "TikTok" | "Pornhub"
+            "Instagram" | "X" | "Facebook" | "DeviantArt" | "YouTube" | "TikTok" | "Pornhub" | "Threads"
         );
     // The site's own logo or stand-in picture says nothing about whose page it is.
     let plain = |p: &String| ["logo", "default", "placeholder", "no-avatar", "noavatar"].iter().any(|w| p.to_ascii_lowercase().contains(w));
@@ -1198,8 +1204,10 @@ impl Listed {
     }
 }
 
-/// What the site is asked to print for each video, tabs between.
-const LISTING: &str = "%(id)s\t%(duration)s\t%(thumbnails.-1.url)s\t%(url)s\t%(channel,uploader)s\t%(title)s";
+/// What the site is asked to print for each video, tabs between. A video's
+/// picture is its largest where the site lists several, else the one it
+/// gives (Twitch gives one, and no list).
+const LISTING: &str = "%(id)s\t%(duration)s\t%(thumbnails.-1.url,thumbnail)s\t%(url)s\t%(channel,uploader)s\t%(title)s";
 
 /// Reads the lines of a listing, one video each.
 fn read_listing(text: &str) -> Vec<ListedItem> {
@@ -1778,6 +1786,118 @@ async fn run_instagram_public(
     Ok(())
 }
 
+/* ---------- a Threads profile, as any visitor sees it ---------- */
+
+/// What a Threads profile's page carries for a visitor, as the count the
+/// Home card shows.
+async fn threads_counts(inner: &Arc<Inner>, profile: &ProfileRef) -> Result<PlaylistInfo, String> {
+    let client = inner.client()?;
+    let page = crate::threads::profile(&client, &profile.name).await?;
+    let pieces = || page.posts.iter().flat_map(|post| post.pieces.iter());
+    Ok(PlaylistInfo {
+        title: profile.name.clone(),
+        count: pieces().filter(|p| p.video).count() as u64,
+        photos: pieces().filter(|p| !p.video).count() as u64,
+        more: page.more,
+        duration: None,
+        thumbnail: None,
+        channel: None,
+        samples: Vec::new(),
+    })
+}
+
+/// A Threads profile: the posts its own page carries for any visitor
+/// (threads.rs), their photos into Images and their videos into Videos,
+/// each fetched as the file it is. Neither site program is involved.
+async fn run_threads(inner: &Arc<Inner>, id: u64, live: &Arc<Live>, rec: &Record, profile: &ProfileRef, name: &str) -> Result<(), Fail> {
+    let folder = rec.dir.join(name);
+    let incoming = folder.join(INCOMING);
+    let give_up = |why: String| {
+        discard_unfinished(&rec.dir, name);
+        inner.update(id, |r| r.part_started = false);
+        Fail::Fatal(why)
+    };
+    let _conn = ConnGuard::new(&live.conns);
+    let client = live.client();
+    let page = tokio::select! {
+        _ = live.cancel.cancelled() => return Err(Fail::Cancelled),
+        p = crate::threads::profile(&client, &profile.name) => p,
+    };
+    let page = page.map_err(&give_up)?;
+    // RUSHDOWNLOAD_PROFILE_LIMIT stops after that many posts, for tests.
+    let limit = std::env::var("RUSHDOWNLOAD_PROFILE_LIMIT").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(usize::MAX);
+    debug(|| format!("Threads shows a visitor {} posts of {}; more as they scroll: {}", page.posts.len(), profile.name, page.more));
+    let audio_only = rec.media_options.audio_only;
+    let ffmpeg = find_tool("ffmpeg");
+
+    let mut last_error = None;
+    let mut started = false;
+    for post in page.posts.iter().take(limit) {
+        for (n, piece) in post.pieces.iter().enumerate() {
+            // The sound alone: of the videos, as MP3; a photo has none.
+            if audio_only && !piece.video {
+                continue;
+            }
+            let ext = match (piece.video, audio_only) {
+                (true, true) => "mp3",
+                (true, false) => "mp4",
+                (false, _) => crate::postfiles::picture_ext(&piece.url),
+            };
+            let file = sanitize(&format!("{} {} {}.{ext}", post.username, post.code, n + 1));
+            let dest = folder.join(if piece.video { VIDEOS } else { IMAGES }).join(&file);
+            if dest.exists() {
+                continue;
+            }
+            *live.current.lock().unwrap() =
+                Some(CurrentFile { id: String::new(), name: file.clone(), downloaded: 0, total: None, index: None, count: None });
+            let part = incoming.join(format!("{file}.part"));
+            let saved: Result<(), String> = match crate::postfiles::fetch(live, &piece.url, crate::threads::SITE, &part).await {
+                Err(Fail::Cancelled) => {
+                    let _ = std::fs::remove_file(&part);
+                    return Err(Fail::Cancelled);
+                }
+                Err(Fail::Fatal(why)) | Err(Fail::Retry(why)) => Err(why),
+                Ok(_) if audio_only => {
+                    let sound = incoming.join(format!("{file}.sound.mp3"));
+                    match crate::media::assemble(live, ffmpeg.as_deref(), &[part.clone()], true, &sound).await {
+                        Err(Fail::Cancelled) => {
+                            let _ = std::fs::remove_file(&part);
+                            return Err(Fail::Cancelled);
+                        }
+                        Err(Fail::Fatal(why)) | Err(Fail::Retry(why)) => Err(why),
+                        Ok(()) => std::fs::rename(&sound, &dest).map_err(|e| format!("could not save a file: {e}")),
+                    }
+                }
+                Ok(_) => std::fs::rename(&part, &dest).map_err(|e| format!("could not save a file: {e}")),
+            };
+            let _ = std::fs::remove_file(&part);
+            if let Err(why) = saved {
+                debug(|| format!("{file} was not fetched: {why}"));
+                last_error = Some(why);
+            }
+            let (bytes, count) = tally(&folder);
+            live.downloaded.store(bytes, Relaxed);
+            live.items.store(count, Relaxed);
+            if !started && bytes > 0 {
+                started = true;
+                inner.update(id, |r| r.status = Status::Downloading);
+            }
+        }
+    }
+    *live.current.lock().unwrap() = None;
+    remove_working_files(&folder);
+    let (bytes, count) = tally(&folder);
+    live.downloaded.store(bytes, Relaxed);
+    live.items.store(count, Relaxed);
+    if count == 0 {
+        return Err(give_up(last_error.unwrap_or_else(|| crate::threads::NOTHING_SHOWN.into())));
+    }
+    // Whatever was fetched is kept, even if a file or two could not be.
+    live.total_hint.store(bytes, Relaxed);
+    inner.update(id, |r| r.total = Some(bytes));
+    Ok(())
+}
+
 fn friendly(error: &str) -> String {
     let text = error.rsplit("] ").next().unwrap_or(error).trim_start_matches("ERROR:").trim();
     let lower = error.to_ascii_lowercase();
@@ -1851,7 +1971,11 @@ pub(crate) async fn run(
         .or_else(|| rec.collection.clone())
         .ok_or_else(|| Fail::Fatal("this link is not a profile".into()))?;
     let by_ytdlp = uses_ytdlp(&profile);
-    let tool = if by_ytdlp {
+    // Threads is read by the app itself, with neither program.
+    let threads = profile.site == "Threads";
+    let tool = if threads {
+        PathBuf::new()
+    } else if by_ytdlp {
         find_tool("yt-dlp").ok_or_else(|| {
             Fail::Fatal("Profile downloads from this site need yt-dlp, which is not installed; install it under Settings, Advanced, Engines".into())
         })?
@@ -1898,6 +2022,10 @@ pub(crate) async fn run(
         r.filename = name.clone();
         r.segments.clear();
     });
+
+    if threads {
+        return run_threads(inner, id, live, rec, &profile, &name).await;
+    }
 
     // Instagram lists a profile's every post to signed-in visitors only.
     // With nobody signed in, a public profile is fetched as any visitor
@@ -2186,6 +2314,10 @@ mod tests {
         is("https://www.tiktok.com/@someone", "TikTok", "someone");
         is("https://www.youtube.com/@channel/videos", "YouTube", "channel");
         is("https://www.twitch.tv/some_one", "Twitch", "some_one");
+        is("https://www.threads.com/@some.one", "Threads", "some.one");
+        is("https://threads.net/@someone/", "Threads", "someone");
+        // a Threads profile is read by the app itself: neither program is asked
+        assert!(!uses_ytdlp(&detect("https://www.threads.com/@someone").unwrap()));
         is("https://twitch.tv/some_one/videos?filter=archives", "Twitch", "some_one");
         // a Twitch channel's videos are yt-dlp's to fetch, and are listed under "/videos"
         assert!(uses_ytdlp(&detect("https://www.twitch.tv/some_one").unwrap()));
@@ -2216,6 +2348,8 @@ mod tests {
             "https://x.com/nasa/status/123",
             "https://x.com/home",
             "https://www.tiktok.com/@someone/video/123",
+            "https://www.threads.com/@someone/post/DeB2wKzE6vb",
+            "https://www.threads.com/search",
             // one Twitch video, one clip, a list of everyone's, and Twitch's own pages
             "https://www.twitch.tv/videos/123456789",
             "https://www.twitch.tv/some_one/clip/SomeClipName",

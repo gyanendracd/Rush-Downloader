@@ -300,13 +300,13 @@ function ItemList({ d }: { d: Download }) {
         ? exactPct(current.downloaded, current.total)
         : null;
   /** How much of a file that is on its way is in, and its full size where known. */
-  const sizeOf = (item: DownloadItem): string | null =>
+  const sizeOf = (item: DownloadItem): { got: string; of: string | null } | null =>
     item.downloaded != null && item.size
-      ? `${formatBytes(item.downloaded)} / ${formatBytes(item.size)}`
+      ? { got: formatBytes(item.downloaded), of: formatBytes(item.size) }
       : current && current.total
-        ? `${formatBytes(current.downloaded)} / ${formatBytes(current.total)}`
+        ? { got: formatBytes(current.downloaded), of: formatBytes(current.total) }
         : current && current.downloaded > 0
-          ? formatBytes(current.downloaded)
+          ? { got: formatBytes(current.downloaded), of: null }
           : null;
   const shown = pointed && items[pointed.index];
   // Every file's engine together, while a torrent downloads file by file.
@@ -364,12 +364,15 @@ function ItemList({ d }: { d: Download }) {
                   </>
                 ) : running && size && pct != null ? (
                   <span className="item-progress">
-                    <span className="item-size">{size}</span>
+                    <span className="item-size">
+                      <span className="item-got">{size.got}</span>
+                      {size.of && <span className="item-of"> / {size.of}</span>}
+                    </span>
                     <span className="item-pct">{pctText(pct, PCT_DIGITS)}</span>
                   </span>
                 ) : running ? (
                   // its full size is not known yet: there is no percentage to show
-                  (size ?? t.detail.items.state.downloading)
+                  (size?.got ?? t.detail.items.state.downloading)
                 ) : pct != null && pct > 0 ? (
                   pctText(pct, PCT_DIGITS)
                 ) : (

@@ -187,7 +187,10 @@ fn signed_in_sites(file: &std::path::Path) -> Vec<String> {
 
 const COOKIE_FILE_HEAD: &str = "# Netscape HTTP Cookie File\n# Sign-ins kept by RushDownload.\n\n";
 
-/// One cookie line's identity: site, path and name.
+/// One cookie line's identity: site, path and name. A site is the same with
+/// or without the dot in front (".youtube.com" and "youtube.com"): browsers
+/// and the sign-in window do not agree on writing it, and a cookie kept
+/// under both would be sent twice, the old value beside the new.
 fn cookie_key(line: &str) -> Option<(String, String, String)> {
     let line = line.strip_prefix("#HttpOnly_").unwrap_or(line);
     if line.starts_with('#') {
@@ -195,24 +198,27 @@ fn cookie_key(line: &str) -> Option<(String, String, String)> {
     }
     let fields: Vec<&str> = line.split('\t').collect();
     (fields.len() == 7 && !fields[0].is_empty() && !fields[5].is_empty())
-        .then(|| (fields[0].to_string(), fields[2].to_string(), fields[5].to_string()))
+        .then(|| (fields[0].trim_start_matches('.').to_ascii_lowercase(), fields[2].to_string(), fields[5].to_string()))
 }
 
 /// Adds cookie lines to the kept sign-ins; a newer cookie replaces the older
-/// one for the same site, path and name. Returns how many lines were valid.
+/// one for the same site, path and name, so each is kept once. Returns how
+/// many lines were valid.
 fn merge_cookies(file: &std::path::Path, incoming: &[String]) -> std::io::Result<usize> {
     let fresh: Vec<&String> = incoming.iter().filter(|l| cookie_key(l).is_some()).collect();
-    let replaced: std::collections::HashSet<_> = fresh.iter().filter_map(|l| cookie_key(l)).collect();
+    let kept = std::fs::read_to_string(file).unwrap_or_default();
+    // what was kept, then what has come: the last line for a cookie is its newest
+    let all: Vec<&str> = kept.lines().chain(fresh.iter().map(|l| l.as_str())).filter(|l| cookie_key(l).is_some()).collect();
+    let mut newest = std::collections::HashMap::new();
+    for (n, line) in all.iter().enumerate() {
+        newest.insert(cookie_key(line), n);
+    }
     let mut out = String::from(COOKIE_FILE_HEAD);
-    for line in std::fs::read_to_string(file).unwrap_or_default().lines() {
-        if cookie_key(line).is_some_and(|key| !replaced.contains(&key)) {
+    for (n, line) in all.iter().enumerate() {
+        if newest[&cookie_key(line)] == n {
             out.push_str(line);
             out.push('\n');
         }
-    }
-    for line in &fresh {
-        out.push_str(line);
-        out.push('\n');
     }
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
@@ -1302,6 +1308,14 @@ mod sign_in_tests {
         assert!(saved.contains("NID	two") && !saved.contains("NID	one"));
         assert!(saved.contains("#HttpOnly_.youtube.com"));
         assert_eq!(saved.lines().filter(|l| cookie_key(l).is_some()).count(), 6);
+
+        // The same cookie written the other way (no dot in front of the site)
+        // is the same cookie: it replaces the one kept, and is not kept beside it.
+        merge_cookies(&file, &[line("youtube.com", "SID", "two"), line("Google.com", "SID", "two")]).unwrap();
+        let saved = std::fs::read_to_string(&file).unwrap();
+        assert!(saved.contains("SID	two") && !saved.contains("SID	one"), "{saved}");
+        assert_eq!(saved.lines().filter(|l| cookie_key(l).is_some()).count(), 6);
+        assert_eq!(signed_in_sites(&file), vec!["google.com", "x.com", "youtube.com"]);
 
         // A file that is not a cookies file adds nothing.
         let notes = vec!["just some notes".to_string(), "https://example.com/a.zip".to_string()];

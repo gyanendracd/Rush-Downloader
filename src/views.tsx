@@ -92,6 +92,7 @@ import { ToolSettings } from "./Tools";
 import { ExtensionSettings } from "./Bridge";
 import { PosterRow } from "./Poster";
 import { InstaPostCard } from "./InstaPost";
+import { MorphLoader } from "./MorphLoader";
 import { siteBlockedText } from "./dialogs";
 import { SITE_LOGOS } from "./siteLogos";
 import { LumenButton } from "./LumenButton";
@@ -1526,7 +1527,7 @@ export function HomeView(props: {
 
         {((looking && !video) || (catchLink && catching && caughtOffers.length === 0)) && (
           <p className="video-looking" role="status">
-            <span className="live-dot" aria-hidden="true" />{" "}
+            <MorphLoader />{" "}
             {catchLink ? t.views.home.findingVideo : t.views.home.lookingPage}
           </p>
         )}

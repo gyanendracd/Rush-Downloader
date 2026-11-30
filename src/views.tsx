@@ -101,8 +101,8 @@ import { LumenButton } from "./LumenButton";
 import { DownloadRow, Dropdown, FileIcon, IconBtn, Modal, useApp, type ProgressStyle, Select } from "./ui";
 import { dateText, ENGLISH_CHANGE_LANGUAGE, formatLocale, languageOptionLabel, listText, type Locale, locale, LOCALES, num, pct, setLocale, t } from "./i18n";
 
-export type Nav = "home" | "downloads" | "scheduler" | "history" | "browser" | "editor" | "signin" | "settings";
-export const NAVS: readonly Nav[] = ["home", "downloads", "scheduler", "history", "browser", "editor", "signin", "settings"];
+export type Nav = "home" | "downloads" | "scheduler" | "history" | "browser" | "editor" | "share" | "signin" | "settings";
+export const NAVS: readonly Nav[] = ["home", "downloads", "scheduler", "history", "browser", "editor", "share", "signin", "settings"];
 
 export interface RowHandlers {
   selection: Set<number>;

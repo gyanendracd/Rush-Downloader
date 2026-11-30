@@ -75,6 +75,7 @@ const dict: Dict = {
       history: "历史记录",
       browser: "浏览器",
       editor: "编辑器",
+      share: "分享文件",
       signin: "登录",
       settings: "设置",
       darkMode: "深色模式",

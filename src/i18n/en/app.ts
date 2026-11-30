@@ -11,6 +11,7 @@ export const app = {
     history: "History",
     browser: "Browser",
     editor: "Editor",
+    share: "Share File",
     signin: "Sign in",
     settings: "Settings",
     darkMode: "Dark Mode",

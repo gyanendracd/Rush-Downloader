@@ -83,6 +83,7 @@ const dict: Dict = {
       history: "السجل",
       browser: "المتصفح",
       editor: "المحرر",
+      share: "مشاركة ملف",
       signin: "تسجيل الدخول",
       settings: "الإعدادات",
       darkMode: "الوضع الداكن",

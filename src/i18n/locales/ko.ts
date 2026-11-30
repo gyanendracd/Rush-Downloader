@@ -75,6 +75,7 @@ const dict: Dict = {
       history: "기록",
       browser: "브라우저",
       editor: "편집기",
+      share: "파일 공유",
       signin: "로그인",
       settings: "설정",
       darkMode: "다크 모드",

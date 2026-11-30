@@ -63,6 +63,7 @@ Inter Variable, bundled with the app. 13px base. Welcome heading 30px/700. Page 
 - 10px for buttons, fields, nav items and icon buttons; 12px for rows and wide dialog buttons; 16–18px for the paste field and dialogs; 11px for file tiles.
 - Round 32px buttons for pause and resume; a 22px filled green tick for done and red exclamation for failed.
 - Soft shadow only on overlays and the two Home pill buttons.
+- **Buttons are flat, always.** A filled button (`.btn-primary`, `.btn-danger-solid`) is one solid colour with no gradient, no lit bevel and no coloured glow, at rest, under the pointer or pressed; the pointer only shifts its shade. A quiet button is the plain glass control used everywhere, with nothing added. The single exception is the Download button on Home (`LumenButton`), the app's one lit button. No other button, on any page or in any dialog, gets a gradient, a glint or a coloured shadow.
 
 ## Components
 

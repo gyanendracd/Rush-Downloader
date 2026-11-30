@@ -760,6 +760,41 @@ export interface ProfileRef {
   by?: "ytdlp" | "gallerydl";
 }
 
+/** One file or folder a session gives (src-tauri/src/share.rs). */
+export interface SharedItem {
+  /** Its name in the share, unlike any other item's. */
+  name: string;
+  path: string;
+  folder: boolean;
+  size: number;
+  /** How many files a folder holds, those in the folders within it counted in. */
+  files: number;
+}
+
+/** A session shared from this computer: one link, and the files and
+ *  folders it gives (src-tauri/src/share.rs). */
+export interface ShareSession {
+  /** The random key in its link. */
+  id: string;
+  /** What the link downloads by; a zip adds ".zip" to it. */
+  name: string;
+  /** The files and folders it gives, in the order they were added. */
+  items: SharedItem[];
+  /** Everything it gives, together. */
+  size: number;
+  /** How many files it gives, those inside folders counted in. */
+  files: number;
+  /** It downloads as one .zip: a folder, or several things together. */
+  zip: boolean;
+  /** The link that downloads it, for a browser on the same network. */
+  url: string;
+  created_at: number;
+  /** Times it was downloaded. */
+  downloads: number;
+  /** No network was found: the link only works on this computer. */
+  local_only: boolean;
+}
+
 export const api = {
   list: () => invoke<Download[]>("list_downloads"),
   /** The videos or files of a profile or playlist download, with how far each is. */
@@ -800,6 +835,28 @@ export const api = {
     const picked = await openDialog({ multiple: false, directory: false, title });
     return typeof picked === "string" ? picked : null;
   },
+  /** Picks files, several at once; none when cancelled. */
+  pickFiles: async (title: string): Promise<string[]> => {
+    const picked = await openDialog({ multiple: true, directory: false, title });
+    return Array.isArray(picked) ? picked : typeof picked === "string" ? [picked] : [];
+  },
+  /** Picks folders, several at once; none when cancelled. */
+  pickFolders: async (): Promise<string[]> => {
+    const picked = await openDialog({ multiple: true, directory: true });
+    return Array.isArray(picked) ? picked : typeof picked === "string" ? [picked] : [];
+  },
+  /** The sessions shared now, in the order they were started. */
+  shares: () => invoke<ShareSession[]>("list_shares"),
+  /** Starts a session: a link of its own for these files and folders, ready at once as nothing is uploaded. All of them or none. */
+  newShare: (paths: string[]) => invoke<ShareSession>("new_share", { paths }),
+  /** Puts files and folders into a session; its link stays as it is. All of them or none. */
+  addToShare: (id: string, paths: string[]) => invoke<ShareSession>("add_to_share", { id, paths }),
+  /** Takes one file or folder out of a session. Resolves with the sessions as they now are. */
+  removeFromShare: (id: string, path: string) => invoke<ShareSession[]>("remove_from_share", { id, path }),
+  /** Ends a session: its link stops working. Resolves with the sessions still shared. */
+  stopShare: (id: string) => invoke<ShareSession[]>("stop_share", { id }),
+  /** Calls back when a session starts, changes or ends, and when one is downloaded. */
+  onShares: (cb: (shares: ShareSession[]) => void) => listen<ShareSession[]>("shares", (e) => cb(e.payload)),
   /** Checks a finished file against a pasted checksum, or (none) works its own out to see. */
   verifyChecksum: (id: number, expected: string | null, algorithm: HashAlgo | null) =>
     invoke<void>("verify_checksum", { id, expected, algorithm }),

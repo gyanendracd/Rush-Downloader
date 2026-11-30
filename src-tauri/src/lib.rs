@@ -11,6 +11,7 @@ mod logging;
 mod preview;
 mod proxies;
 mod requests;
+mod share;
 mod shell;
 mod textfile;
 mod tools;
@@ -1077,6 +1078,15 @@ pub fn run() {
                 extension::listen(app.handle().clone(), engine.clone(), port);
             }
 
+            // Sessions shared from this computer (share.rs); nothing listens
+            // until the first one is started.
+            let shares = share::Shares::new();
+            let handle = app.handle().clone();
+            shares.on_change(move |list| {
+                let _ = handle.emit("shares", list);
+            });
+            app.manage(shares);
+
             // Push every change to the UI.
             let handle = app.handle().clone();
             let watched = engine.clone();
@@ -1190,7 +1200,12 @@ pub fn run() {
             requests::set_default_request_profile,
             extension::paired_extensions,
             extension::revoke_extension,
-            extension::answer_extension_pair
+            extension::answer_extension_pair,
+            share::new_share,
+            share::add_to_share,
+            share::remove_from_share,
+            share::list_shares,
+            share::stop_share
         ])
         .run(tauri::generate_context!())
         .expect("error while running RushDownload");

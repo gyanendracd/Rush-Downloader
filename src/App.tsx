@@ -17,6 +17,7 @@ import {
   ScanSearch,
   Scissors,
   Settings as SettingsGlyph,
+  Share2,
   Square,
   Sun,
   X,
@@ -43,6 +44,7 @@ import {
 } from "./api";
 import { ScheduleDialog, SchedulerView } from "./Scheduler";
 import { EditorView, type EditorStart } from "./Editor";
+import { ShareView } from "./Share";
 import { DetailDialog } from "./Detail";
 import { PairPrompt } from "./Bridge";
 import { BatchDetail, BatchDialog } from "./Batch";
@@ -110,6 +112,7 @@ const MAIN_NAV: { nav: Nav; icon: LucideIcon }[] = [
   { nav: "history", icon: HistoryGlyph },
   { nav: "browser", icon: Globe },
   { nav: "editor", icon: Scissors },
+  { nav: "share", icon: Share2 },
   { nav: "signin", icon: KeyRound },
   { nav: "settings", icon: SettingsGlyph },
 ];
@@ -491,6 +494,23 @@ export default function App() {
           .then(() => toast(t.app.toast.copied(what)))
           .catch(() => toast(t.app.toast.copyFailed(what), "error"));
       },
+      copyPicture: async (picture, text, what) => {
+        const before = ownCopy.current;
+        // The text is on the clipboard too, and it is not a new link.
+        ownCopy.current = text.trim();
+        try {
+          // The picture is handed over still being drawn, so the copy
+          // happens within the press that asked for it.
+          await navigator.clipboard.write([
+            new ClipboardItem({ "image/png": picture, "text/plain": new Blob([text], { type: "text/plain" }) }),
+          ]);
+          toast(t.app.toast.copied(what));
+          return true;
+        } catch {
+          ownCopy.current = before;
+          return false;
+        }
+      },
       scan: (url) => setScanUrl(url),
       inspect,
       openAdd: (url, mode) => setAdd({ url: url ?? "", mode: mode ?? "download" }),
@@ -776,7 +796,8 @@ export default function App() {
   // Dropping a .torrent file onto the window opens it.
   useEffect(() => {
     const unlisten = api.onFileDrop((paths) => {
-      // The Batch Download dialog takes any files dropped while it is open.
+      // The Batch Download dialog takes any files dropped while it is open,
+      // and so does the Share File page while it shows.
       if (dropTo.current) {
         dropTo.current(paths);
         return;
@@ -819,6 +840,7 @@ export default function App() {
         { id: "nav-downloads", group: c.groupGoTo, label: c.downloads, icon: DownloadGlyph, shortcut: "Ctrl 2", run: () => setNav("downloads") },
         { id: "nav-scheduler", group: c.groupGoTo, label: t.app.nav.scheduler, icon: CalendarClock, run: () => setNav("scheduler") },
         { id: "nav-editor", group: c.groupGoTo, label: t.app.nav.editor, icon: Scissors, run: () => setNav("editor") },
+        { id: "nav-share", group: c.groupGoTo, label: t.app.nav.share, icon: Share2, run: () => setNav("share") },
         { id: "nav-settings", group: c.groupGoTo, label: c.settings, icon: SettingsGlyph, shortcut: "Ctrl ,", run: () => setNav("settings") },
         { id: "about", group: c.groupGoTo, label: c.about, icon: Info, run: () => setAboutOpen(true) },
       ];
@@ -933,6 +955,7 @@ export default function App() {
           {shownNav === "editor" && (
             <EditorView quality={quality} go={setNav} start={editorStart} onStarted={() => setEditorStart(null)} />
           )}
+          {shownNav === "share" && <ShareView takeDrops={(take) => (dropTo.current = take)} />}
           {shownNav === "signin" && <SignInView start={signInStart} onStarted={() => setSignInStart(null)} />}
           {shownNav === "settings" && (
             <SettingsView

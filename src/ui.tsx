@@ -87,6 +87,10 @@ export interface Actions {
   open: (d: Download) => void;
   reveal: (d: Download) => void;
   copy: (text: string, what: string) => void;
+  /** Copies a picture with the text that goes with it: where a picture can
+   *  be pasted it is the picture, elsewhere the text. Resolves false, with
+   *  nothing said, when the clipboard does not take pictures here. */
+  copyPicture: (picture: Promise<Blob>, text: string, what: string) => Promise<boolean>;
   scan: (url: string) => void;
   inspect: (id: number) => void;
   openAdd: (url?: string, mode?: "download" | "scan") => void;

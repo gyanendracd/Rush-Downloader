@@ -75,6 +75,7 @@ const dict: Dict = {
       history: "Riwayat",
       browser: "Browser",
       editor: "Editor",
+      share: "Bagikan file",
       signin: "Masuk",
       settings: "Pengaturan",
       darkMode: "Mode Gelap",

@@ -75,6 +75,7 @@ const dict: Dict = {
       history: "Histórico",
       browser: "Navegador",
       editor: "Editor",
+      share: "Compartilhar arquivo",
       signin: "Entrar",
       settings: "Configurações",
       darkMode: "Modo escuro",

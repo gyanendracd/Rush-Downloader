@@ -3937,18 +3937,9 @@ select:disabled {
 }
 
 .btn-primary {
-  border-color: rgba(0, 0, 0, 0.1);
-  background: linear-gradient(to bottom, color-mix(in srgb, var(--accent-solid) 90%, #fff), var(--accent-solid));
-  box-shadow:
-    inset 1px 1px 0.5px rgba(255, 255, 255, 0.5),
-    inset -1px -1px 0.5px rgba(255, 255, 255, 0.16),
-    0 4px 14px -4px color-mix(in srgb, var(--accent-solid) 55%, transparent);
+  border-color: var(--accent-solid);
+  background: var(--accent-solid);
   color: var(--on-accent);
-}
-
-.btn-primary:hover:not(:disabled) {
-  border-color: rgba(0, 0, 0, 0.1);
-  background: color-mix(in srgb, var(--accent-solid) 90%, #000);
 }
 
 .btn-danger {
@@ -3962,18 +3953,9 @@ select:disabled {
 }
 
 .btn-danger-solid {
-  border-color: rgba(0, 0, 0, 0.1);
-  background: linear-gradient(to bottom, color-mix(in srgb, var(--err-solid) 90%, #fff), var(--err-solid));
-  box-shadow:
-    inset 1px 1px 0.5px rgba(255, 255, 255, 0.45),
-    inset -1px -1px 0.5px rgba(255, 255, 255, 0.14),
-    0 4px 14px -4px color-mix(in srgb, var(--err-solid) 50%, transparent);
+  border-color: var(--err-solid);
+  background: var(--err-solid);
   color: #ffffff;
-}
-
-.btn-danger-solid:hover:not(:disabled) {
-  border-color: rgba(0, 0, 0, 0.1);
-  background: color-mix(in srgb, var(--err-solid) 88%, #000);
 }
 
 .btn:disabled,
@@ -7281,30 +7263,48 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
     transform var(--dur-fast) var(--ease);
 }
 
-/* ---- primary: solid blue glass, lit from above; brighter under the pointer ---- */
+/* ---- filled buttons are flat ----
+ * THE RULE: every button in the app is flat. A filled button is one solid
+ * colour: no gradient, no lit bevel (`--glint`), no coloured glow, at rest,
+ * under the pointer or pressed; the pointer only shifts the shade. A quiet
+ * button is the plain glass control every page uses, with nothing added.
+ * The one exception is Download on Home (`.lumen-btn`,
+ * src/LumenButton.tsx), the app's single lit button. Do not give any other
+ * button a gradient, a glint or a coloured shadow. */
 
 .btn-primary,
-.btn-primary:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent-solid) 70%, #000);
+.btn-danger-solid {
+  box-shadow: none;
 }
 
 .btn-primary {
-  background: linear-gradient(to bottom, color-mix(in srgb, var(--accent-solid) 84%, #fff), var(--accent-solid));
-  box-shadow: var(--glint), 0 4px 14px -5px color-mix(in srgb, var(--accent-solid) 60%, transparent);
+  border-color: var(--accent-solid);
+  background: var(--accent-solid);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: linear-gradient(to bottom, color-mix(in srgb, var(--accent-solid) 74%, #fff), color-mix(in srgb, var(--accent-solid) 92%, #fff));
-  box-shadow: var(--glint), 0 6px 22px -6px color-mix(in srgb, var(--accent-solid) 75%, transparent);
+  border-color: color-mix(in srgb, var(--accent-solid) 88%, #fff);
+  background: color-mix(in srgb, var(--accent-solid) 88%, #fff);
 }
 
 .btn-primary:active:not(:disabled) {
-  background: var(--accent-solid);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.2);
+  border-color: color-mix(in srgb, var(--accent-solid) 88%, #000);
+  background: color-mix(in srgb, var(--accent-solid) 88%, #000);
 }
 
 .btn-danger-solid {
-  box-shadow: var(--glint), 0 4px 14px -5px color-mix(in srgb, var(--err-solid) 55%, transparent);
+  border-color: var(--err-solid);
+  background: var(--err-solid);
+}
+
+.btn-danger-solid:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--err-solid) 88%, #fff);
+  background: color-mix(in srgb, var(--err-solid) 88%, #fff);
+}
+
+.btn-danger-solid:active:not(:disabled) {
+  border-color: color-mix(in srgb, var(--err-solid) 88%, #000);
+  background: color-mix(in srgb, var(--err-solid) 88%, #000);
 }
 
 /* ---- the link box: the room's one lit field ---- */
@@ -7366,8 +7366,8 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
 
 .round-ok,
 .round-ok:hover {
-  background: linear-gradient(to bottom, color-mix(in srgb, var(--ok-solid) 86%, #fff), var(--ok-solid));
-  box-shadow: var(--glint), 0 3px 10px -4px color-mix(in srgb, var(--ok-solid) 60%, transparent);
+  background: var(--ok-solid);
+  box-shadow: none;
 }
 
 .status-completed .status-dot {
@@ -7949,10 +7949,10 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   outline-offset: -2px;
 }
 
-/* the chosen value: solid blue glass, lit from above */
+/* the chosen value: flat blue, like every filled button */
 .time-col button.is-checked {
-  background: linear-gradient(to bottom, color-mix(in srgb, var(--accent-solid) 84%, #fff), var(--accent-solid));
-  box-shadow: var(--glint), 0 3px 10px -4px color-mix(in srgb, var(--accent-solid) 60%, transparent);
+  background: var(--accent-solid);
+  box-shadow: none;
   color: var(--on-accent);
   font-weight: 650;
 }
@@ -8048,8 +8048,8 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 }
 
 .date-grid button.is-checked {
-  background: linear-gradient(to bottom, color-mix(in srgb, var(--accent-solid) 84%, #fff), var(--accent-solid));
-  box-shadow: var(--glint), 0 3px 10px -4px color-mix(in srgb, var(--accent-solid) 60%, transparent);
+  background: var(--accent-solid);
+  box-shadow: none;
   color: var(--on-accent);
   font-weight: 650;
 }
@@ -10525,5 +10525,325 @@ img.ig-face {
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .clip-chosen {
     background: color-mix(in srgb, var(--accent-solid) 26%, transparent);
+  }
+}
+
+/* ---------- share file ----------
+ * A page of sessions. Each card is one session, which is one link and its
+ * QR code: files and folders are put into it and taken out of it right
+ * there. Under the cards, another session is added. One column, like the
+ * Editor. Each card is a content surface (no blur of its own). The QR code
+ * stays dark on white in both themes, as cameras read it that way. */
+
+.page-share {
+  overflow-y: auto;
+}
+
+.share {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(820px, 100%);
+  margin: 0 auto;
+  padding-bottom: 8px;
+}
+
+.share .page-intro {
+  max-width: 78ch;
+  margin: 4px 0 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.share .note {
+  max-width: none;
+  margin: 0;
+}
+
+.share-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 -4px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.share-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* one session: its code beside what it gives */
+.share-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+  padding: 14px 16px 14px 14px;
+  border: 1px solid var(--glass-stroke);
+  border-radius: var(--r-xl);
+  background: var(--glass-regular);
+  box-shadow: var(--glass-edge-soft), var(--shadow-1);
+  animation: rise-in 320ms var(--ease-out) backwards;
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+
+/* the session that takes what is dropped on the window */
+.share-card.is-active {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--glass-stroke));
+}
+
+/* the code itself: press it to see it large */
+.share-qr {
+  display: block;
+  width: 128px;
+  height: 128px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: #ffffff;
+  cursor: zoom-in;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.share-qr:hover {
+  transform: scale(1.03);
+}
+
+.share-qr:active {
+  transform: scale(0.98);
+}
+
+/* a session with nothing in it has no code yet */
+.share-qr-none,
+.share-qr-none:hover,
+.share-qr-none:active {
+  display: grid;
+  place-items: center;
+  border-style: dashed;
+  background: var(--inset);
+  color: var(--text-3);
+  cursor: default;
+  transform: none;
+}
+
+.share-qr svg:not(.lucide),
+.share-qr-large svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.share-body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.share-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.share-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-meta {
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.share-link {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.share-link input {
+  flex: 1;
+  min-width: 0;
+  background: var(--surface);
+  font-size: 12px;
+}
+
+.share-link .btn {
+  flex: none;
+}
+
+.share-hint {
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* what the session gives, each thing removable */
+.share-items {
+  display: grid;
+  gap: 2px;
+  max-height: 148px;
+  margin: 8px 0 0;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--inset);
+  list-style: none;
+}
+
+.share-items li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  padding: 0 4px 0 8px;
+  border-radius: var(--r-xs);
+  font-size: 12.5px;
+}
+
+.share-items li > svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.share-item-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-item-size {
+  flex: none;
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.share-item-out {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--text-3);
+}
+
+.share-item-out:hover,
+.share-item-out:focus-visible {
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* putting more in, and copying the code with the link */
+.share-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.share-foot .spacer {
+  flex: 1;
+}
+
+.share-drops {
+  margin: 6px 0 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+/* another session, which is another link */
+.share-new {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.share-new .btn {
+  flex: none;
+}
+
+.share-reach {
+  margin: 2px 0 0;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+/* the code shown large, to scan from across a table */
+.share-large {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.share-large p {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.share-qr-large {
+  width: min(300px, 52vh);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: #ffffff;
+}
+
+/* a narrow window: the code stands over what the session gives */
+@media (max-width: 620px) {
+  .share-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .share-link {
+    flex-wrap: wrap;
+  }
+
+  .share-link input {
+    flex-basis: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .share-card,
+  .share-qr {
+    transition: none;
+  }
+
+  .share-qr:hover,
+  .share-qr:active {
+    transform: none;
   }
 }

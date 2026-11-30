@@ -27,6 +27,9 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 tracing-appender = "0.2.5"
 ring = "0.17"
+# A shared folder as one .zip (share.rs); both are already built for other crates.
+crc32fast = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 # Sleep after all downloads finish (after.rs); already built for other crates.
 [target.'cfg(windows)'.dependencies]

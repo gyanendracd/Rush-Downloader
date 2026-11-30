@@ -3,7 +3,7 @@
 // from main.tsx only when the app is not running inside Tauri in dev mode and
 // is never part of a production build.
 
-import type { PairRequest, PairedExtension, RequestBook, RequestOptions, HashAlgo, ToolInfo, AfterAllNotice, BatchInfo, Download, MediaOptions, LinkCheck, Found, NewDownload, PasswordChange, ProfileFace, ProxyBook, ProxyChoice, ProxyProfile, ProxyTest, Schedule, ScheduleSpec, Settings, SiteFile, SiteFiles, SiteKind, ToolStatus, TorrentPreview } from "./api";
+import type { ShareSession, SharedItem, PairRequest, PairedExtension, RequestBook, RequestOptions, HashAlgo, ToolInfo, AfterAllNotice, BatchInfo, Download, MediaOptions, LinkCheck, Found, NewDownload, PasswordChange, ProfileFace, ProxyBook, ProxyChoice, ProxyProfile, ProxyTest, Schedule, ScheduleSpec, Settings, SiteFile, SiteFiles, SiteKind, ToolStatus, TorrentPreview } from "./api";
 
 const MB = 1024 * 1024;
 const now = Math.floor(Date.now() / 1000);
@@ -606,8 +606,83 @@ function checkProxy(p: ProxyProfile): string | null {
   return null;
 }
 
+/** Sessions "shared" in the sample: the links lead nowhere. */
+let shared: ShareSession[] = [];
+const shareListeners = new Map<symbol, (list: ShareSession[]) => void>();
+const emitShares = () => {
+  for (const cb of shareListeners.values()) cb(structuredClone(shared));
+};
+
+/** A path as the sample takes it; one with no ending is taken for a folder. */
+const sharedItem = (path: string): SharedItem => {
+  const clean = path.trim().replace(/^"(.*)"$/, "$1");
+  const folder = !/\.[a-z0-9]{1,5}$/i.test(clean);
+  return {
+    name: clean.split(/[\\/]/).filter(Boolean).pop() || clean,
+    path: clean,
+    folder,
+    size: Math.round((40 + Math.random() * 900) * MB),
+    files: folder ? 12 + Math.floor(Math.random() * 200) : 1,
+  };
+};
+
+/** A sample session of these items; `old` keeps its key and its count. */
+const sharedLink = (items: SharedItem[], old?: ShareSession): ShareSession => {
+  const id = old?.id ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+  return {
+    id,
+    name: items.length === 0 ? "share" : items.length === 1 ? items[0].name : `${items[0].name} and ${items.length - 1} more`,
+    items,
+    size: items.reduce((sum, item) => sum + item.size, 0),
+    files: items.reduce((sum, item) => sum + item.files, 0),
+    zip: items.length > 1 || items[0]?.folder === true,
+    url: `http://192.168.1.24:38952/s/${id}`,
+    created_at: old?.created_at ?? Math.floor(Date.now() / 1000),
+    downloads: old?.downloads ?? 0,
+    local_only: false,
+  };
+};
+
 export const mockApi = {
   list: async () => rollUp(downloads),
+  newShare: async (paths: string[]) => {
+    const items = paths.map(sharedItem).filter((item, i, all) => item.path && all.findIndex((other) => other.path === item.path) === i);
+    if (items.length === 0) throw "Choose what to share";
+    const made = sharedLink(items);
+    shared = [...shared, made];
+    emitShares();
+    return structuredClone(made);
+  },
+  addToShare: async (id: string, paths: string[]) => {
+    const old = shared.find((s) => s.id === id);
+    if (!old) throw "This session is not shared any more";
+    const fresh = paths.map(sharedItem).filter((item) => item.path && !old.items.some((had) => had.path === item.path));
+    const made = sharedLink([...old.items, ...fresh], old);
+    shared = shared.map((s) => (s.id === id ? made : s));
+    emitShares();
+    return structuredClone(made);
+  },
+  removeFromShare: async (id: string, path: string) => {
+    // A session left with nothing keeps its link.
+    shared = shared.map((s) => (s.id === id ? sharedLink(s.items.filter((item) => item.path !== path), s) : s));
+    emitShares();
+    return structuredClone(shared);
+  },
+  pickFiles: async (_title?: string) => ["D:\\Videos\\holiday-2026.mp4", "D:\\Documents\\itinerary.pdf"],
+  pickFolders: async () => ["D:\\Photos\\Holiday 2026"],
+  shares: async () => structuredClone(shared),
+  stopShare: async (id: string) => {
+    shared = shared.filter((s) => s.id !== id);
+    emitShares();
+    return structuredClone(shared);
+  },
+  onShares: (cb: (list: ShareSession[]) => void) => {
+    const key = Symbol();
+    shareListeners.set(key, cb);
+    return Promise.resolve(() => {
+      shareListeners.delete(key);
+    });
+  },
   proxies: async () => book(),
   saveProxy: async (profile: ProxyProfile, password: PasswordChange) => {
     const old = proxyBook.items.find((p) => p.id === profile.id);
@@ -663,7 +738,7 @@ export const mockApi = {
   trustServerKey: async (id: number) => {
     downloads = downloads.map((x) => (x.id === id ? { ...x, server_key: null, error: null, status: "queued" as const } : x));
   },
-  pickAnyFile: async () => "C:\\Users\\me\\.ssh\\id_ed25519",
+  pickAnyFile: async (title?: string) => (/share/i.test(title ?? "") ? "D:\\Videos\\holiday-2026.mp4" : "C:\\Users\\me\\.ssh\\id_ed25519"),
   requestProfiles: async () => structuredClone(requestBook),
   saveRequestProfile: async (id: number, name: string, options: RequestOptions, password: PasswordChange, cookies: PasswordChange) => {
     if (!name.trim()) throw "Give the profile a name of up to 60 characters";

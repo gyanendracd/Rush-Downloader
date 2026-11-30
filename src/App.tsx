@@ -45,6 +45,8 @@ import {
 import { ScheduleDialog, SchedulerView } from "./Scheduler";
 import { EditorView, type EditorStart } from "./Editor";
 import { ShareView } from "./Share";
+import { Tooltips } from "./Tooltip";
+import { FolderPickerHost } from "./FolderPicker";
 import { DetailDialog } from "./Detail";
 import { PairPrompt } from "./Bridge";
 import { BatchDetail, BatchDialog } from "./Batch";
@@ -1136,6 +1138,8 @@ export default function App() {
         )}
         <PairPrompt />
         <Toasts toasts={toasts} dismiss={(id) => setToasts((list) => list.filter((item) => item.id !== id))} />
+        <FolderPickerHost />
+        <Tooltips />
       </div>
     </AppContext.Provider>
   );

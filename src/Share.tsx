@@ -7,11 +7,11 @@
 // (src-tauri/src/share.rs), so an ordinary browser downloads them.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, File as FileGlyph, Folder, FolderOpen, Plus, QrCode as QrGlyph, X } from "lucide-react";
+import { File as FileGlyph, Folder, FolderOpen, Link2, Plus, QrCode as QrGlyph, Trash2, X } from "lucide-react";
 import { encode } from "uqr";
-import { api, formatBytes, type SharedItem, type ShareSession } from "./api";
+import { api, formatBytes, type SharedItem, type ShareReach, type ShareSession } from "./api";
 import { t } from "./i18n";
-import { Modal, useApp } from "./ui";
+import { IconBtn, Modal, useApp } from "./ui";
 
 /** A path as it is pasted: a drive or a share on Windows, a rooted path elsewhere; quotes allowed. */
 const looksLikePath = (text: string) => /^["']?(?:[a-z]:[\\/]|\\\\|\/)[^\r\n]+$/i.test(text.trim());
@@ -79,7 +79,8 @@ const holds = (s: ShareSession) => (s.zip ? `${t.share.files(s.files)} · ${form
  *  chat or a mail. Dark on white, like the code on the page. */
 async function sharePicture(s: ShareSession): Promise<Blob> {
   const scan = s.zip ? t.share.scanZip : t.share.scan;
-  const open = t.share.orOpen;
+  // A link carried by a tunnel opens anywhere; one answered here, on this network.
+  const open = s.url.startsWith("https://") ? t.share.orOpenAnywhere : t.share.orOpen;
   const WIDTH = 720;
   const PAD = 48;
   const inner = WIDTH - PAD * 2;
@@ -147,6 +148,23 @@ async function sharePicture(s: ShareSession): Promise<Blob> {
   return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("no picture"))), "image/png"));
 }
 
+/** Copying a session, as one small group: the word, and under it a mark
+ *  for each way. The link mark copies the link; the code mark copies the
+ *  QR code and the link together, as one picture. */
+function CopyPair(props: { onLink: () => void; onBoth: () => void }) {
+  return (
+    <div className="share-copy" role="group" aria-label={t.share.copyLabel}>
+      <span className="share-copy-label" aria-hidden="true">
+        {t.share.copyLabel}
+      </span>
+      <div className="share-copy-marks">
+        <IconBtn icon={Link2} label={t.share.copy} outlined onClick={props.onLink} />
+        <IconBtn icon={QrGlyph} label={t.share.copyBoth} outlined onClick={props.onBoth} />
+      </div>
+    </div>
+  );
+}
+
 /** A card on the page: one session, which is one link. A session just
  *  added has no link until something is put into it. */
 interface Card {
@@ -166,6 +184,8 @@ export function ShareView(props: { takeDrops: (take: ((paths: string[]) => void)
   const [errors, setErrors] = useState<Record<number, string>>({});
   /** The card whose QR code is shown large. */
   const [large, setLarge] = useState<number | null>(null);
+  /** How far links reach: this network, or any, through a tunnel. */
+  const [reach, setReach] = useState<ShareReach>({ state: "off", url: null, error: null });
   const nextKey = useRef(1);
   /** Sessions being started: each belongs to the card that started it. */
   const starting = useRef(0);
@@ -203,6 +223,25 @@ export function ShareView(props: { takeDrops: (take: ((paths: string[]) => void)
       window.removeEventListener("online", read);
     };
   }, [settle]);
+
+  useEffect(() => {
+    api.shareReach().then(setReach).catch(() => {});
+    const unlisten = api.onShareReach(setReach);
+    return () => {
+      unlisten.then((f) => f());
+    };
+  }, []);
+
+  /** Turns sharing beyond this network on or off. What follows (the helper
+   *  downloaded, the tunnel up, or why not) is told as it happens. */
+  function setInternet(on: boolean) {
+    // Shown at once: the first answer can take as long as the helper's download.
+    setReach(on ? { state: "starting", url: null, error: null } : { state: "off", url: null, error: null });
+    api
+      .setShareInternet(on)
+      .then(setReach)
+      .catch((e) => setReach({ state: "failed", url: null, error: String(e) }));
+  }
 
   /** Puts files and folders into a card's session; the first ones start
    *  the session, and with it its link. All of them go in, or none. */
@@ -321,6 +360,10 @@ export function ShareView(props: { takeDrops: (take: ((paths: string[]) => void)
   const shownAt = cards.findIndex((c) => c.key === large);
   const shown = shownAt < 0 ? null : sessionOf(cards[shownAt]);
 
+  /** A session in one line: how much it gives, how it downloads, and how often it was. */
+  const summary = (s: ShareSession) =>
+    [text.items(s.items.length), formatBytes(s.size), s.zip && text.oneZip, s.downloads > 0 && text.downloads(s.downloads)].filter(Boolean).join(" · ");
+
   return (
     <div className="page page-share">
       <div className="page-head">
@@ -329,15 +372,23 @@ export function ShareView(props: { takeDrops: (take: ((paths: string[]) => void)
       <div className="share">
         <p className="page-intro">{text.intro}</p>
 
+        <label className="toggle share-internet">
+          <input type="checkbox" checked={reach.state === "starting" || reach.state === "on"} onChange={(e) => setInternet(e.target.checked)} />
+          <span className="toggle-dot" aria-hidden="true" />
+          <span>
+            {text.internet.label}
+            <small className={reach.state === "failed" ? "is-error" : undefined} role="status">
+              {reach.state === "failed" ? text.internet.failed((reach.error ?? "").replace(/[.\s]+$/, "")) : text.internet[reach.state]}
+            </small>
+          </span>
+        </label>
+
         {sessions.some((s) => s.local_only) && (
           <p className="note note-error" role="status">
             {text.localOnly}
           </p>
         )}
 
-        <h2 className="share-heading">
-          {text.sessions} <span className="chip-count">{cards.length}</span>
-        </h2>
         <ul className="share-list">
           {cards.map((card, at) => {
             const name = text.session(at + 1);
@@ -345,112 +396,99 @@ export function ShareView(props: { takeDrops: (take: ((paths: string[]) => void)
             // A session that was emptied keeps its link, but there is nothing to give by it.
             const s = found && found.items.length > 0 ? found : null;
             const adding = busy.includes(card.key);
+            const takesDrops = card.key === activeKey;
+            const problem = errors[card.key] && (
+              <p className="note note-error" role="alert">
+                {errors[card.key]}
+              </p>
+            );
             return (
-              <li key={card.key} className={`share-card${card.key === activeKey ? " is-active" : ""}`} onPointerDown={() => setActive(card.key)} onFocus={() => setActive(card.key)}>
-                {s ? (
-                  <button type="button" className="share-qr" title={text.enlarge(name)} aria-label={text.enlarge(name)} onClick={() => setLarge(card.key)}>
-                    <QrCode text={s.url} label={text.qrOf(name)} />
-                  </button>
-                ) : (
-                  <div className="share-qr share-qr-none" aria-hidden="true">
-                    <QrGlyph size={36} strokeWidth={1.4} />
-                  </div>
-                )}
-                <div className="share-body">
-                  <div className="share-top">
-                    <h3 className="share-name">{name}</h3>
-                    {(found || cards.length > 1) && (
-                      <button type="button" className="btn btn-small btn-danger" onClick={() => removeSession(card, name)}>
-                        {text.removeSession}
-                      </button>
-                    )}
-                  </div>
-                  <p className="share-meta">{s ? `${text.items(s.items.length)} · ${holds(s)} · ${text.downloads(s.downloads)}` : text.emptySession}</p>
+              <li
+                key={card.key}
+                className={`share-card${s ? "" : " is-empty"}${takesDrops && cards.length > 1 ? " is-active" : ""}`}
+                onPointerDown={() => setActive(card.key)}
+                onFocus={() => setActive(card.key)}
+              >
+                <div className="share-top">
+                  <h2 className="share-name">{name}</h2>
                   {s && (
-                    <>
-                      <div className="share-link">
-                        <input type="text" className="mono" readOnly value={s.url} aria-label={text.linkOf(name)} onFocus={(e) => e.currentTarget.select()} />
-                        <button type="button" className="btn btn-primary" onClick={() => actions.copy(s.url, text.link)}>
-                          <Copy size={15} strokeWidth={2} aria-hidden="true" /> {text.copy}
-                        </button>
-                      </div>
-                      {s.zip && <p className="share-hint">{text.asZip(s.name)}</p>}
+                    <p className="share-meta" title={s.zip ? text.asZip(s.name) : undefined}>
+                      {summary(s)}
+                    </p>
+                  )}
+                  {(found || cards.length > 1) && <IconBtn icon={Trash2} label={text.removeSession} onClick={() => removeSession(card, name)} />}
+                </div>
+                {s ? (
+                  <div className="share-stage">
+                    <div className="share-code">
+                      <button type="button" className="share-qr" title={text.enlarge(name)} aria-label={text.enlarge(name)} onClick={() => setLarge(card.key)}>
+                        <QrCode text={s.url} label={text.qrOf(name)} />
+                      </button>
+                      <CopyPair onLink={() => actions.copy(s.url, text.link)} onBoth={() => copyBoth(s)} />
+                    </div>
+                    <div className="share-side">
                       <ul className="share-items" aria-label={text.itemsOf(name)}>
                         {s.items.map((item) => (
-                          <li key={item.path}>
-                            {item.folder ? <Folder size={13} strokeWidth={2} aria-hidden="true" /> : <FileGlyph size={13} strokeWidth={2} aria-hidden="true" />}
-                            <span className="share-item-name" title={item.path}>
-                              {item.name}
+                          <li key={item.path} title={item.path}>
+                            {item.folder ? <Folder size={15} strokeWidth={1.8} aria-hidden="true" /> : <FileGlyph size={15} strokeWidth={1.8} aria-hidden="true" />}
+                            <span className="share-item-name">{item.name}</span>
+                            <span className="share-item-size" title={item.folder ? text.files(item.files) : undefined}>
+                              {formatBytes(item.size)}
                             </span>
-                            <span className="share-item-size">{item.folder ? `${text.files(item.files)} · ${formatBytes(item.size)}` : formatBytes(item.size)}</span>
                             <button type="button" className="share-item-out" title={text.takeOut(item.name)} aria-label={text.takeOut(item.name)} onClick={() => takeOut(s, item)}>
-                              <X size={13} strokeWidth={2.2} aria-hidden="true" />
+                              <X size={14} strokeWidth={2} aria-hidden="true" />
                             </button>
                           </li>
                         ))}
                       </ul>
-                    </>
-                  )}
-                  {errors[card.key] && (
-                    <p className="note note-error" role="alert">
-                      {errors[card.key]}
-                    </p>
-                  )}
-                  <div className="share-foot">
-                    <button type="button" className="btn btn-small" onClick={() => pick(card, false)} disabled={adding}>
-                      <FileGlyph size={14} strokeWidth={2} aria-hidden="true" /> {text.add.files}
-                    </button>
-                    <button type="button" className="btn btn-small" onClick={() => pick(card, true)} disabled={adding}>
-                      <FolderOpen size={14} strokeWidth={2} aria-hidden="true" /> {text.add.folder}
-                    </button>
-                    <span className="spacer" />
-                    {s && (
-                      <button type="button" className="btn btn-small" title={text.copyBothHint} onClick={() => copyBoth(s)}>
-                        <QrGlyph size={14} strokeWidth={2} aria-hidden="true" /> {text.copyBoth}
-                      </button>
-                    )}
+                      <div className="share-add">
+                        <button type="button" className="link" onClick={() => pick(card, false)} disabled={adding}>
+                          <Plus size={14} strokeWidth={2.2} aria-hidden="true" /> {text.add.files}
+                        </button>
+                        <button type="button" className="link" onClick={() => pick(card, true)} disabled={adding}>
+                          <Plus size={14} strokeWidth={2.2} aria-hidden="true" /> {text.add.folder}
+                        </button>
+                      </div>
+                      {problem}
+                    </div>
                   </div>
-                  {card.key === activeKey && <p className="share-drops">{text.dropsHere}</p>}
-                </div>
+                ) : (
+                  <div className="share-drop">
+                    <QrGlyph size={38} strokeWidth={1.3} aria-hidden="true" />
+                    <p>{text.emptySession}</p>
+                    <div className="share-actions">
+                      <button type="button" className="btn" onClick={() => pick(card, false)} disabled={adding}>
+                        <FileGlyph size={15} strokeWidth={2} aria-hidden="true" /> {text.add.files}
+                      </button>
+                      <button type="button" className="btn" onClick={() => pick(card, true)} disabled={adding}>
+                        <FolderOpen size={15} strokeWidth={2} aria-hidden="true" /> {text.add.folder}
+                      </button>
+                    </div>
+                    {takesDrops && <p className="share-drops">{text.dropsHere}</p>}
+                    {problem}
+                  </div>
+                )}
               </li>
             );
           })}
         </ul>
 
-        <div className="share-new">
-          <button type="button" className="btn" onClick={addSession}>
-            <Plus size={15} strokeWidth={2.2} aria-hidden="true" /> {text.addSession}
-          </button>
-          <span>{text.addSessionHint}</span>
-        </div>
+        <button type="button" className="share-new" title={text.addSessionHint} onClick={addSession}>
+          <Plus size={16} strokeWidth={2.2} aria-hidden="true" /> {text.addSession}
+        </button>
 
-        <p className="share-reach">
-          {text.reach} {text.firewall}
-        </p>
+        <p className="share-reach">{reach.state === "on" ? text.reachAnywhere : `${text.reach} ${text.firewall}`}</p>
       </div>
 
       {shown && (
-        <Modal
-          title={text.session(shownAt + 1)}
-          onClose={() => setLarge(null)}
-          footer={
-            <>
-              <span className="spacer" />
-              <button type="button" className="btn" title={text.copyBothHint} onClick={() => copyBoth(shown)}>
-                <QrGlyph size={15} strokeWidth={2} aria-hidden="true" /> {text.copyBoth}
-              </button>
-              <button type="button" className="btn btn-primary" data-autofocus onClick={() => actions.copy(shown.url, text.link)}>
-                <Copy size={15} strokeWidth={2} aria-hidden="true" /> {text.copy}
-              </button>
-            </>
-          }
-        >
+        <Modal title={text.session(shownAt + 1)} onClose={() => setLarge(null)}>
           <div className="share-large">
             <div className="share-qr-large">
               <QrCode text={shown.url} label={text.qrOf(text.session(shownAt + 1))} />
             </div>
             <p>{shown.zip ? text.scanZip : text.scan}</p>
             <p className="mono selectable break">{shown.url}</p>
+            <CopyPair onLink={() => actions.copy(shown.url, text.link)} onBoth={() => copyBoth(shown)} />
           </div>
         </Modal>
       )}

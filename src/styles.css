@@ -3792,12 +3792,59 @@ select:disabled {
 .toast,
 .item-card,
 .spark-tip,
+.tip,
 .bulk {
   border: 1px solid var(--glass-stroke);
   background: var(--glass-float);
   box-shadow: var(--glass-edge), var(--shadow-3);
   -webkit-backdrop-filter: var(--blur-float);
   backdrop-filter: var(--blur-float);
+}
+
+/* tooltips (src/Tooltip.tsx): a small pane of the same float glass, over
+ * what it speaks of or under it. One layer draws them all, from every
+ * `title`, every mark without words, and every text cut short. */
+.tip {
+  position: fixed;
+  z-index: 90;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.4;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  user-select: none;
+}
+
+.tip.is-placed {
+  animation: tip-in 130ms var(--ease-out) backwards;
+}
+
+.tip[data-side="above"] {
+  transform-origin: 50% 100%;
+  --tip-from: 3px;
+}
+
+.tip[data-side="below"] {
+  transform-origin: 50% 0;
+  --tip-from: -3px;
+}
+
+@keyframes tip-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--tip-from, 0)) scale(0.96);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tip.is-placed {
+    animation: none;
+  }
 }
 
 /* sheets: dialogs and the command palette */
@@ -10528,29 +10575,340 @@ img.ig-face {
   }
 }
 
+/* ---------- folder picker ----------
+ * The app's own dialog for choosing a folder (src/FolderPicker.tsx), in
+ * place of the system's. A sheet like every dialog: the user's places down
+ * the side, the way to the folder across the top, its folders as plain
+ * lines, and the path under them to type or paste. */
+
+.fp {
+  display: grid;
+  grid-template-columns: 172px minmax(0, 1fr);
+  gap: 16px;
+  height: min(440px, 58vh);
+}
+
+/* the places: one's own folders, then the drives */
+.fp-places {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  padding-inline-end: 12px;
+  overflow-y: auto;
+  border-inline-end: 1px solid var(--border);
+}
+
+.fp-places button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text);
+  font-weight: 550;
+  text-align: start;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.fp-places button span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fp-places button svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.fp-places button:hover {
+  background: var(--hover);
+}
+
+.fp-places button.is-here {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.fp-places button.is-here svg {
+  color: var(--accent);
+}
+
+.fp-main {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* up one folder, and the way to where this is */
+.fp-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.fp-way {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+
+.fp-step {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--text-3);
+}
+
+.fp-step button,
+.fp-step strong {
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  font-size: 13px;
+}
+
+.fp-step button {
+  color: var(--text-2);
+  font-weight: 550;
+}
+
+.fp-step button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.fp-step strong {
+  color: var(--text);
+  font-weight: 650;
+}
+
+/* the folders in it */
+.fp-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--inset);
+  list-style: none;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.fp-list:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+
+.fp-list.is-opening {
+  opacity: 0.6;
+}
+
+.fp-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 0 4px 0 10px;
+  border-radius: var(--r-sm);
+  font-size: 13px;
+  cursor: default;
+  user-select: none;
+}
+
+.fp-row > svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.fp-row:hover {
+  background: var(--hover);
+}
+
+.fp-row.is-marked,
+.fp-row.is-chosen {
+  background: var(--accent-soft);
+}
+
+.fp-row.is-marked > svg,
+.fp-row.is-chosen > svg {
+  color: var(--accent);
+}
+
+.fp-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* with several to choose: a box that fills when the folder is chosen */
+.fp-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 5px;
+  color: var(--on-accent);
+}
+
+.fp-row.is-chosen .fp-check {
+  border-color: var(--accent-solid);
+  background: var(--accent-solid);
+}
+
+/* into the folder: quiet until its line is pointed at */
+.fp-open {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-3);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+
+.fp-row:hover .fp-open,
+.fp-row.is-marked .fp-open {
+  opacity: 1;
+}
+
+.fp-open:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* a folder being made */
+.fp-new {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 10px;
+  color: var(--accent);
+}
+
+.fp-new input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+}
+
+.fp-empty {
+  padding: 28px 12px;
+  color: var(--text-3);
+  text-align: center;
+}
+
+.fp .note {
+  margin: 0;
+  max-width: none;
+}
+
+/* the path itself, to type or paste */
+.fp-path {
+  width: 100%;
+  height: 34px;
+  background: var(--inset);
+  font-size: 12px;
+}
+
+.fp-note {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fp-choose {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* a narrow window: the places lie across the top */
+@media (max-width: 620px) {
+  .fp {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    height: min(520px, 66vh);
+  }
+
+  .fp-places {
+    flex-direction: row;
+    padding: 0 0 8px;
+    overflow-x: auto;
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fp-list,
+  .fp-open,
+  .fp-places button {
+    transition: none;
+  }
+}
+
 /* ---------- share file ----------
- * A page of sessions. Each card is one session, which is one link and its
- * QR code: files and folders are put into it and taken out of it right
- * there. Under the cards, another session is added. One column, like the
- * Editor. Each card is a content surface (no blur of its own). The QR code
- * stays dark on white in both themes, as cameras read it that way. */
+ * A page of sessions, kept to what is needed. A session is one link, and
+ * its card is built around the one thing people come for: a large QR code,
+ * dark on white in both themes, as cameras read it that way. Beside the
+ * code stand the files the link gives and the link itself; nothing else is
+ * drawn. A session with nothing in it is only an outline to put files in.
+ * Under the cards, another session is added. One centred column. */
 
 .page-share {
   overflow-y: auto;
 }
 
+/* the page's name stands over the column, not out at the window's edge */
+.page-share .page-head,
+.share {
+  width: min(760px, 100%);
+  margin: 0 auto;
+}
+
+.page-share .page-head {
+  flex: none;
+}
+
 .share {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  width: min(820px, 100%);
-  margin: 0 auto;
-  padding-bottom: 8px;
+  gap: 14px;
+  padding-bottom: 12px;
 }
 
 .share .page-intro {
-  max-width: 78ch;
-  margin: 4px 0 0;
+  max-width: 64ch;
+  margin: 2px 0 6px;
   color: var(--text-2);
   font-size: 12.5px;
   line-height: 1.55;
@@ -10561,162 +10919,172 @@ img.ig-face {
   margin: 0;
 }
 
-.share-heading {
+/* links beyond this network: one switch, and what it means said beside it */
+.share-internet {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 8px 0 -4px;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.share-internet .toggle-dot {
+  flex: none;
+  margin-top: 1px;
+}
+
+.share-internet small {
+  display: block;
+  max-width: 72ch;
+  margin-top: 3px;
   color: var(--text-2);
   font-size: 12px;
-  font-weight: 650;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.share-internet small.is-error {
+  color: var(--err);
 }
 
 .share-list {
   display: grid;
-  gap: 10px;
+  gap: 14px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-/* one session: its code beside what it gives */
+/* one session */
 .share-card {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: 16px;
-  padding: 14px 16px 14px 14px;
+  padding: 16px 22px 22px;
   border: 1px solid var(--glass-stroke);
-  border-radius: var(--r-xl);
+  border-radius: var(--r-2xl);
   background: var(--glass-regular);
   box-shadow: var(--glass-edge-soft), var(--shadow-1);
   animation: rise-in 320ms var(--ease-out) backwards;
-  transition: border-color var(--dur-fast) var(--ease-out);
+  transition: border-color var(--dur) var(--ease-out);
 }
 
-/* the session that takes what is dropped on the window */
+/* with several sessions, the one that takes what is dropped on the window */
 .share-card.is-active {
-  border-color: color-mix(in srgb, var(--accent) 50%, var(--glass-stroke));
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--glass-stroke));
 }
 
-/* the code itself: press it to see it large */
+/* its name, what it gives in a line, and the way out */
+.share-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+}
+
+.share-name {
+  flex: none;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+.share-meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-top .icon-btn {
+  margin-left: auto;
+  color: var(--text-3);
+}
+
+.share-top .icon-btn:hover {
+  background: var(--err-soft);
+  color: var(--err);
+}
+
+/* what the session gives, and at its right the code, large */
+.share-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 252px;
+  gap: 26px;
+  margin-top: 10px;
+}
+
+/* the code, and under it the marks that copy it; written first, so it
+ * stands over the files in a narrow window */
+.share-code {
+  order: 1;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 12px;
+}
+
 .share-qr {
   display: block;
-  width: 128px;
-  height: 128px;
+  width: 252px;
+  height: 252px;
   padding: 0;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: var(--r-md);
+  border-radius: var(--r-xl);
   background: #ffffff;
   cursor: zoom-in;
   transition: transform var(--dur-fast) var(--ease-out);
 }
 
 .share-qr:hover {
-  transform: scale(1.03);
+  transform: scale(1.015);
 }
 
 .share-qr:active {
-  transform: scale(0.98);
+  transform: scale(0.985);
 }
 
-/* a session with nothing in it has no code yet */
-.share-qr-none,
-.share-qr-none:hover,
-.share-qr-none:active {
-  display: grid;
-  place-items: center;
-  border-style: dashed;
-  background: var(--inset);
-  color: var(--text-3);
-  cursor: default;
-  transform: none;
-}
-
-.share-qr svg:not(.lucide),
+.share-qr svg,
 .share-qr-large svg {
   display: block;
   width: 100%;
   height: 100%;
 }
 
-.share-body {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-
-.share-top {
+.share-side {
   display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.share-name {
-  flex: 1;
+  flex-direction: column;
   min-width: 0;
-  overflow: hidden;
-  font-size: 13.5px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.share-meta {
-  color: var(--text-2);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.share-link {
-  display: flex;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.share-link input {
-  flex: 1;
-  min-width: 0;
-  background: var(--surface);
-  font-size: 12px;
-}
-
-.share-link .btn {
-  flex: none;
-}
-
-.share-hint {
-  margin: 6px 0 0;
-  color: var(--text-2);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-/* what the session gives, each thing removable */
+/* what the session gives: plain lines, each thing removable */
 .share-items {
   display: grid;
-  gap: 2px;
-  max-height: 148px;
-  margin: 8px 0 0;
-  padding: 4px;
+  align-content: start;
+  max-height: 238px;
+  margin: 0 -8px;
+  padding: 0;
   overflow-y: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--inset);
   list-style: none;
 }
 
 .share-items li {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 26px;
+  gap: 10px;
+  min-height: 34px;
   padding: 0 4px 0 8px;
-  border-radius: var(--r-xs);
-  font-size: 12.5px;
+  border-radius: var(--r-sm);
+  font-size: 13px;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.share-items li:hover,
+.share-items li:focus-within {
+  background: var(--hover);
 }
 
 .share-items li > svg {
@@ -10728,6 +11096,7 @@ img.ig-face {
   flex: 1;
   min-width: 0;
   overflow: hidden;
+  font-weight: 550;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -10739,67 +11108,144 @@ img.ig-face {
   font-variant-numeric: tabular-nums;
 }
 
+/* taking one out: quiet until its line is pointed at */
 .share-item-out {
   display: grid;
   flex: none;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 0;
-  border-radius: var(--r-xs);
+  border-radius: var(--r-sm);
   background: none;
   color: var(--text-3);
+  opacity: 0.45;
+  transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.share-items li:hover .share-item-out,
+.share-item-out:focus-visible {
+  opacity: 1;
 }
 
 .share-item-out:hover,
 .share-item-out:focus-visible {
-  background: var(--surface);
-  color: var(--text);
+  background: var(--err-soft);
+  color: var(--err);
 }
 
-/* putting more in, and copying the code with the link */
-.share-foot {
+/* putting more in */
+.share-add {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
+  gap: 4px 14px;
+  margin: 6px 0 12px -4px;
 }
 
-.share-foot .spacer {
-  flex: 1;
+.share-add .link {
+  font-size: 12.5px;
 }
 
-.share-drops {
-  margin: 6px 0 0;
+/* copying, as one group: the word, and under it a mark for the link and
+ * one for the code with the link */
+.share-copy {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+
+.share-copy-label {
   color: var(--text-3);
   font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.share-copy-marks {
+  display: flex;
+  gap: 6px;
+}
+
+.share-large .share-copy {
+  margin-top: 6px;
+}
+
+.share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* a session with nothing in it: an outline to put files in */
+.share-card.is-empty {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  background: none;
+  box-shadow: none;
+}
+
+.share-card.is-empty.is-active {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+}
+
+.share-drop {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 22px 0 14px;
+  color: var(--text-3);
+  text-align: center;
+}
+
+.share-drop p {
+  max-width: 44ch;
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
   line-height: 1.5;
+}
+
+.share-drop .share-drops {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.share-drop .share-actions {
+  justify-content: center;
 }
 
 /* another session, which is another link */
 .share-new {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  color: var(--text-3);
-  font-size: 12px;
+  justify-content: center;
+  gap: 8px;
+  height: 46px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-lg);
+  background: none;
+  color: var(--text-2);
+  font-weight: 550;
+  transition: border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
 }
 
-.share-new .btn {
-  flex: none;
+.share-new:hover,
+.share-new:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .share-reach {
+  max-width: 78ch;
   margin: 2px 0 0;
   color: var(--text-3);
   font-size: 12px;
   line-height: 1.55;
 }
 
-/* the code shown large, to scan from across a table */
+/* the code shown larger still, to scan from across a table */
 .share-large {
   display: grid;
   justify-items: center;
@@ -10813,32 +11259,38 @@ img.ig-face {
 }
 
 .share-qr-large {
-  width: min(300px, 52vh);
+  width: min(340px, 56vh);
   aspect-ratio: 1;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-xl);
   background: #ffffff;
 }
 
 /* a narrow window: the code stands over what the session gives */
-@media (max-width: 620px) {
-  .share-card {
+@media (max-width: 700px) {
+  .share-stage {
     grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
   }
 
-  .share-link {
-    flex-wrap: wrap;
+  .share-code {
+    order: 0;
   }
 
-  .share-link input {
-    flex-basis: 100%;
+  .share-qr {
+    width: min(252px, 100%);
+    height: auto;
+    aspect-ratio: 1;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .share-card,
-  .share-qr {
+  .share-qr,
+  .share-new,
+  .share-items li,
+  .share-item-out {
     transition: none;
   }
 

@@ -1218,6 +1218,17 @@ impl Engine {
         self.inner.install_tool(name).await
     }
 
+    /// The app's own copy of a helper program, to run: installed first,
+    /// from its project's release page and checked against the sums
+    /// published there, when the app has none yet.
+    pub async fn ensure_tool(&self, name: &str) -> Result<PathBuf, String> {
+        if let Some(program) = deps::managed_path(name) {
+            return Ok(program);
+        }
+        self.inner.install_tool(name).await?;
+        deps::managed_path(name).ok_or_else(|| format!("{name} was installed but cannot be found"))
+    }
+
     /// Goes back to the version of a tool used before its last update.
     pub fn rollback_tool(&self, name: &str) -> Result<ToolInfo, String> {
         self.inner.rollback_tool(name)

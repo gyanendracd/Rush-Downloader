@@ -25,6 +25,10 @@
 //! Another session is another link, to give to someone else. A session
 //! that was emptied keeps its link, which gives nothing until something is
 //! put in again.
+//!
+//! By themselves the links work on the local network. Turned on by the
+//! user, a tunnel (tunnel.rs) gives them an address that opens anywhere;
+//! what is answered, and to which links, stays exactly the same.
 
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream, UdpSocket};
@@ -132,6 +136,9 @@ pub struct Shared {
 struct State {
     /// Set once the app listens.
     port: Option<u16>,
+    /// While a tunnel carries the links beyond this network (tunnel.rs):
+    /// the address links are made with, "https://….trycloudflare.com".
+    public: Option<String>,
     entries: Vec<Entry>,
 }
 
@@ -150,6 +157,9 @@ impl Inner {
         let host = address.unwrap_or(Ipv4Addr::LOCALHOST);
         let state = self.state.lock().unwrap();
         let Some(port) = state.port else { return Vec::new() };
+        // Through a tunnel, a link opens from any network; without one, on this network.
+        let base = state.public.clone().unwrap_or_else(|| format!("http://{host}:{port}"));
+        let local_only = state.public.is_none() && address.is_none();
         state
             .entries
             .iter()
@@ -170,10 +180,10 @@ impl Inner {
                 size: e.parts.iter().map(|part| part.size).sum(),
                 files: files_in(&e.parts),
                 zip: e.zip(),
-                url: format!("http://{host}:{port}/s/{}", e.id),
+                url: format!("{base}/s/{}", e.id),
                 created_at: e.created_at,
                 downloads: e.downloads,
-                local_only: address.is_none(),
+                local_only,
             })
             .collect()
     }
@@ -221,6 +231,29 @@ impl Shares {
             state.port = Some(listen(&self.0)?);
         }
         Ok(())
+    }
+
+    /// The port links are answered on, for a tunnel to be pointed at;
+    /// answering starts now if it had not.
+    pub fn port(&self) -> Result<u16, String> {
+        let mut state = self.0.state.lock().unwrap();
+        self.listening(&mut state)?;
+        state.port.ok_or_else(|| "Sharing could not start on this computer".to_string())
+    }
+
+    /// Sets the address links are made with while a tunnel carries them
+    /// beyond this network; `None` when there is none, and links are the
+    /// local network's again.
+    pub fn set_public(&self, base: Option<String>) {
+        let changed = {
+            let mut state = self.0.state.lock().unwrap();
+            let changed = state.public != base;
+            state.public = base;
+            changed
+        };
+        if changed {
+            self.0.changed();
+        }
     }
 
     /// Starts a session: a link of its own that gives these files and

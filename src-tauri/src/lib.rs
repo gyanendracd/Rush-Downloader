@@ -11,7 +11,9 @@ mod logging;
 mod preview;
 mod proxies;
 mod requests;
+mod browse;
 mod share;
+mod tunnel;
 mod shell;
 mod textfile;
 mod tools;
@@ -1085,6 +1087,14 @@ pub fn run() {
             shares.on_change(move |list| {
                 let _ = handle.emit("shares", list);
             });
+            // Off until the user turns it on: a tunnel that carries those
+            // links beyond this network (tunnel.rs).
+            let tunnel = tunnel::Tunnel::new(shares.clone());
+            let handle = app.handle().clone();
+            tunnel.on_change(move |reach| {
+                let _ = handle.emit("share-reach", reach);
+            });
+            app.manage(tunnel);
             app.manage(shares);
 
             // Push every change to the UI.
@@ -1205,7 +1215,12 @@ pub fn run() {
             share::add_to_share,
             share::remove_from_share,
             share::list_shares,
-            share::stop_share
+            share::stop_share,
+            browse::browse_places,
+            browse::browse_folder,
+            browse::make_folder,
+            tunnel::share_reach,
+            tunnel::set_share_internet
         ])
         .run(tauri::generate_context!())
         .expect("error while running RushDownload");

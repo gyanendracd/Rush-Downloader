@@ -760,6 +760,70 @@ export interface ProfileRef {
   by?: "ytdlp" | "gallerydl";
 }
 
+/** A place the folder picker starts from: one of the user's own folders, or a drive (src-tauri/src/browse.rs). */
+export interface Place {
+  kind: "home" | "desktop" | "documents" | "downloads" | "pictures" | "videos" | "music" | "drive";
+  /** A drive's own name ("C:"); the others are named by the interface. */
+  name: string;
+  path: string;
+}
+
+export interface FolderRef {
+  name: string;
+  path: string;
+}
+
+/** One folder, opened: the way to it and the folders in it. */
+export interface FolderListing {
+  path: string;
+  name: string;
+  /** The folder it lies in; none for a drive or the root. */
+  parent: string | null;
+  /** The way down to it, from the drive or the root. */
+  crumbs: FolderRef[];
+  folders: FolderRef[];
+  /** How many files lie in it. */
+  files: number;
+}
+
+/** A question the app's folder picker answers (src/FolderPicker.tsx). */
+export interface FolderAsk {
+  /** The folder to open first. */
+  start?: string;
+  /** Several folders may be chosen. */
+  multiple: boolean;
+  /** Called once, with the folders chosen; none when it was cancelled. */
+  done: (paths: string[]) => void;
+}
+
+let folderHost: ((ask: FolderAsk) => void) | null = null;
+
+/** The app's folder picker says it is there to answer (or, with null, that it is gone). */
+export function hostFolderPicker(host: ((ask: FolderAsk) => void) | null) {
+  folderHost = host;
+}
+
+/** Asks for folders: in the app's own picker when it is there, in the system's otherwise. */
+function askFolders(start: string | undefined, multiple: boolean): Promise<string[]> {
+  if (folderHost) {
+    const host = folderHost;
+    return new Promise((done) => host({ start, multiple, done }));
+  }
+  return openDialog({ directory: true, multiple, defaultPath: start }).then((picked) =>
+    Array.isArray(picked) ? picked : typeof picked === "string" ? [picked] : [],
+  );
+}
+
+/** How far share links reach (src-tauri/src/tunnel.rs). */
+export interface ShareReach {
+  /** "off": the local network only. "starting": a tunnel is being got ready.
+   *  "on": links open from any network. "failed": it could not be done. */
+  state: "off" | "starting" | "on" | "failed";
+  /** The address links are made with while it is on. */
+  url: string | null;
+  error: string | null;
+}
+
 /** One file or folder a session gives (src-tauri/src/share.rs). */
 export interface SharedItem {
   /** Its name in the share, unlike any other item's. */
@@ -840,11 +904,14 @@ export const api = {
     const picked = await openDialog({ multiple: true, directory: false, title });
     return Array.isArray(picked) ? picked : typeof picked === "string" ? [picked] : [];
   },
-  /** Picks folders, several at once; none when cancelled. */
-  pickFolders: async (): Promise<string[]> => {
-    const picked = await openDialog({ multiple: true, directory: true });
-    return Array.isArray(picked) ? picked : typeof picked === "string" ? [picked] : [];
-  },
+  /** Picks folders, several at once, in the app's folder picker; none when cancelled. */
+  pickFolders: (): Promise<string[]> => askFolders(undefined, true),
+  /** Where the folder picker starts from: the user's own folders, then the drives. */
+  browsePlaces: () => invoke<Place[]>("browse_places"),
+  /** Opens a folder for the picker; with no path, the user's own folder. */
+  browseFolder: (path: string) => invoke<FolderListing>("browse_folder", { path }),
+  /** Makes a folder inside another; resolves with the new folder's path. */
+  makeFolder: (parent: string, name: string) => invoke<string>("make_folder", { parent, name }),
   /** The sessions shared now, in the order they were started. */
   shares: () => invoke<ShareSession[]>("list_shares"),
   /** Starts a session: a link of its own for these files and folders, ready at once as nothing is uploaded. All of them or none. */
@@ -855,6 +922,12 @@ export const api = {
   removeFromShare: (id: string, path: string) => invoke<ShareSession[]>("remove_from_share", { id, path }),
   /** Ends a session: its link stops working. Resolves with the sessions still shared. */
   stopShare: (id: string) => invoke<ShareSession[]>("stop_share", { id }),
+  /** How far share links reach now. */
+  shareReach: () => invoke<ShareReach>("share_reach"),
+  /** Turns sharing beyond this network on or off. On, Cloudflare's helper is installed first if the app has
+   *  none, and a tunnel is opened; it answers at once, and `onShareReach` tells what follows. */
+  setShareInternet: (on: boolean) => invoke<ShareReach>("set_share_internet", { on }),
+  onShareReach: (cb: (reach: ShareReach) => void) => listen<ShareReach>("share-reach", (e) => cb(e.payload)),
   /** Calls back when a session starts, changes or ends, and when one is downloaded. */
   onShares: (cb: (shares: ShareSession[]) => void) => listen<ShareSession[]>("shares", (e) => cb(e.payload)),
   /** Checks a finished file against a pasted checksum, or (none) works its own out to see. */
@@ -1059,11 +1132,8 @@ export const api = {
   windowMinimize: () => getCurrentWindow().minimize(),
   windowToggleMaximize: () => getCurrentWindow().toggleMaximize(),
   windowClose: () => getCurrentWindow().close(),
-  /** Native folder picker; resolves null when cancelled. */
-  pickFolder: async (defaultPath?: string): Promise<string | null> => {
-    const picked = await openDialog({ directory: true, defaultPath });
-    return typeof picked === "string" ? picked : null;
-  },
+  /** Picks a folder in the app's folder picker, opened at `defaultPath`; resolves null when cancelled. */
+  pickFolder: async (defaultPath?: string): Promise<string | null> => (await askFolders(defaultPath, false))[0] ?? null,
 };
 
 /* ---------- formatting ---------- */

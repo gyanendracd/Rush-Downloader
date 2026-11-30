@@ -31,6 +31,7 @@ ring = "0.17"
 crc32fast = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
-# Sleep after all downloads finish (after.rs); already built for other crates.
+# Sleep after all downloads finish (after.rs), and ending the share tunnel's
+# helper with the app (tunnel.rs); already built for other crates.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_Power"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Power", "Win32_System_Threading"] }

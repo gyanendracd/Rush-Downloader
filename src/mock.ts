@@ -3,7 +3,7 @@
 // from main.tsx only when the app is not running inside Tauri in dev mode and
 // is never part of a production build.
 
-import type { ShareSession, SharedItem, PairRequest, PairedExtension, RequestBook, RequestOptions, HashAlgo, ToolInfo, AfterAllNotice, BatchInfo, Download, MediaOptions, LinkCheck, Found, NewDownload, PasswordChange, ProfileFace, ProxyBook, ProxyChoice, ProxyProfile, ProxyTest, Schedule, ScheduleSpec, Settings, SiteFile, SiteFiles, SiteKind, ToolStatus, TorrentPreview } from "./api";
+import type { FolderListing, Place, ShareReach, ShareSession, SharedItem, PairRequest, PairedExtension, RequestBook, RequestOptions, HashAlgo, ToolInfo, AfterAllNotice, BatchInfo, Download, MediaOptions, LinkCheck, Found, NewDownload, PasswordChange, ProfileFace, ProxyBook, ProxyChoice, ProxyProfile, ProxyTest, Schedule, ScheduleSpec, Settings, SiteFile, SiteFiles, SiteKind, ToolStatus, TorrentPreview } from "./api";
 
 const MB = 1024 * 1024;
 const now = Math.floor(Date.now() / 1000);
@@ -613,6 +613,36 @@ const emitShares = () => {
   for (const cb of shareListeners.values()) cb(structuredClone(shared));
 };
 
+/** The sample's folders, for the folder picker: each folder and the folders in it. */
+const sampleFolders: Record<string, string[]> = {
+  "C:\\": ["Program Files", "Users", "Windows"],
+  "C:\\Users": ["you"],
+  "C:\\Users\\you": ["Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos"],
+  "C:\\Users\\you\\Documents": ["Invoices", "Notes", "Projects"],
+  "C:\\Users\\you\\Downloads": ["Batches", "Installers", "Torrents", "Videos from the summer trip to the coast"],
+  "C:\\Users\\you\\Pictures": ["Holiday 2026", "Screenshots", "Wallpapers"],
+  "C:\\Users\\you\\Videos": ["Clips", "Films"],
+  "D:\\": ["Backups", "Downloads", "Photos", "Videos"],
+  "D:\\Photos": ["Holiday 2026", "Family"],
+  "D:\\Downloads": ["Batches", "Music", "Software"],
+};
+
+/** A sample path as its folder is written: back slashes, none at the end but a drive's. */
+const samplePath = (path: string) => {
+  const clean = path.trim().replace(/^"(.*)"$/, "$1").replace(/\//g, "\\").replace(/\\+$/, "");
+  return /^[a-z]:$/i.test(clean) ? `${clean}\\` : clean;
+};
+
+/** How far the sample's links reach: a made-up tunnel that comes up after a moment. */
+let reach: ShareReach = { state: "off", url: null, error: null };
+const reachListeners = new Map<symbol, (reach: ShareReach) => void>();
+const setReach = (next: ShareReach) => {
+  reach = next;
+  for (const cb of reachListeners.values()) cb({ ...reach });
+  shared = shared.map((s) => sharedLink(s.items, s));
+  emitShares();
+};
+
 /** A path as the sample takes it; one with no ending is taken for a folder. */
 const sharedItem = (path: string): SharedItem => {
   const clean = path.trim().replace(/^"(.*)"$/, "$1");
@@ -636,7 +666,7 @@ const sharedLink = (items: SharedItem[], old?: ShareSession): ShareSession => {
     size: items.reduce((sum, item) => sum + item.size, 0),
     files: items.reduce((sum, item) => sum + item.files, 0),
     zip: items.length > 1 || items[0]?.folder === true,
-    url: `http://192.168.1.24:38952/s/${id}`,
+    url: `${reach.url ?? "http://192.168.1.24:38952"}/s/${id}`,
     created_at: old?.created_at ?? Math.floor(Date.now() / 1000),
     downloads: old?.downloads ?? 0,
     local_only: false,
@@ -669,8 +699,60 @@ export const mockApi = {
     return structuredClone(shared);
   },
   pickFiles: async (_title?: string) => ["D:\\Videos\\holiday-2026.mp4", "D:\\Documents\\itinerary.pdf"],
-  pickFolders: async () => ["D:\\Photos\\Holiday 2026"],
+  browsePlaces: async (): Promise<Place[]> => [
+    { kind: "desktop", name: "Desktop", path: "C:\\Users\\you\\Desktop" },
+    { kind: "downloads", name: "Downloads", path: "C:\\Users\\you\\Downloads" },
+    { kind: "documents", name: "Documents", path: "C:\\Users\\you\\Documents" },
+    { kind: "pictures", name: "Pictures", path: "C:\\Users\\you\\Pictures" },
+    { kind: "videos", name: "Videos", path: "C:\\Users\\you\\Videos" },
+    { kind: "music", name: "Music", path: "C:\\Users\\you\\Music" },
+    { kind: "home", name: "you", path: "C:\\Users\\you" },
+    { kind: "drive", name: "C:", path: "C:\\" },
+    { kind: "drive", name: "D:", path: "D:\\" },
+  ],
+  browseFolder: async (path: string): Promise<FolderListing> => {
+    const at = samplePath(path || "C:\\Users\\you");
+    const parts = at.split("\\").filter(Boolean);
+    if (!/^[a-z]:$/i.test(parts[0] ?? "")) throw `There is no folder at ${at}`;
+    const crumbs = parts.map((name, i) => ({ name, path: i === 0 ? `${name}\\` : parts.slice(0, i + 1).join("\\") }));
+    const join = (name: string) => (at.endsWith("\\") ? `${at}${name}` : `${at}\\${name}`);
+    return {
+      path: at,
+      name: parts[parts.length - 1],
+      parent: crumbs.length > 1 ? crumbs[crumbs.length - 2].path : null,
+      crumbs,
+      folders: (sampleFolders[at] ?? []).map((name) => ({ name, path: join(name) })),
+      files: at.length % 7,
+    };
+  },
+  makeFolder: async (parent: string, name: string) => {
+    const at = samplePath(parent);
+    const clean = name.trim();
+    if (!clean) throw "Give the folder a name";
+    if ((sampleFolders[at] ?? []).some((had) => had.toLowerCase() === clean.toLowerCase())) throw `There is already something named ${clean} here`;
+    sampleFolders[at] = [...(sampleFolders[at] ?? []), clean].sort((a, b) => a.localeCompare(b));
+    return at.endsWith("\\") ? `${at}${clean}` : `${at}\\${clean}`;
+  },
   shares: async () => structuredClone(shared),
+  shareReach: async () => ({ ...reach }),
+  setShareInternet: async (on: boolean) => {
+    if (!on) {
+      setReach({ state: "off", url: null, error: null });
+    } else {
+      setReach({ state: "starting", url: null, error: null });
+      setTimeout(() => {
+        if (reach.state === "starting") setReach({ state: "on", url: "https://gentle-river-sample.trycloudflare.com", error: null });
+      }, 1600);
+    }
+    return { ...reach };
+  },
+  onShareReach: (cb: (reach: ShareReach) => void) => {
+    const key = Symbol();
+    reachListeners.set(key, cb);
+    return Promise.resolve(() => {
+      reachListeners.delete(key);
+    });
+  },
   stopShare: async (id: string) => {
     shared = shared.filter((s) => s.id !== id);
     emitShares();
@@ -1355,7 +1437,6 @@ export const mockApi = {
       listeners.delete(key);
     });
   },
-  pickFolder: async (defaultPath?: string) => (defaultPath ?? "C:/Users/you/Downloads") as string | null,
   pickLinkFile: async () => "links.txt" as string | null,
   importLinks: async (_path: string) => [
     "https://example.com/batch/first-file.zip",

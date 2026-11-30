@@ -1,4 +1,5 @@
-//! The helper programs the app keeps itself: yt-dlp and gallery-dl.
+//! The helper programs the app keeps itself: yt-dlp and gallery-dl, and,
+//! once sharing beyond this network is turned on, Cloudflare's cloudflared.
 //!
 //! Each comes only from its project's own release page (yt-dlp from GitHub,
 //! gallery-dl from Codeberg), and is checked against the SHA-256 sums the
@@ -44,24 +45,40 @@ struct Source {
     /// The latest release, as JSON (GitHub's and Codeberg's forms agree on
     /// the fields read here).
     latest: &'static str,
-    /// The release asset holding the SHA-256 sums.
-    sums: &'static str,
+    /// Where the project publishes the SHA-256 sums of a release.
+    sums: Sums,
 }
 
-const SOURCES: [Source; 2] = [
+/// Where a release's SHA-256 sums are published.
+enum Sums {
+    /// In a file of the release, by its name.
+    Asset(&'static str),
+    /// In the release's notes, a line for each file.
+    Notes,
+}
+
+const SOURCES: [Source; 3] = [
     Source {
         name: "yt-dlp",
         latest: "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest",
-        sums: "SHA2-256SUMS",
+        sums: Sums::Asset("SHA2-256SUMS"),
     },
     Source {
         name: "gallery-dl",
         latest: "https://codeberg.org/api/v1/repos/mikf/gallery-dl/releases/latest",
-        sums: "SHA256SUMS",
+        sums: Sums::Asset("SHA256SUMS"),
+    },
+    Source {
+        name: "cloudflared",
+        latest: "https://api.github.com/repos/cloudflare/cloudflared/releases/latest",
+        sums: Sums::Notes,
     },
 ];
 
-/// The names of the tools the app can keep.
+/// The names of the tools the app keeps by itself: installed when missing,
+/// kept up to date, and shown in Settings. cloudflared is not one of them:
+/// it is installed only when sharing beyond this network is turned on
+/// ([`crate::Engine::ensure_tool`]).
 pub const MANAGED_TOOLS: [&str; 2] = ["yt-dlp", "gallery-dl"];
 
 /// The release file built for this computer, or `None` where the project
@@ -79,6 +96,11 @@ fn asset_for(tool: &str, os: &str, arch: &str) -> Option<&'static str> {
         // Windows on ARM runs the x64 build.
         ("gallery-dl", "windows", _) => "gallery-dl.exe",
         ("gallery-dl", "linux", "x86_64") => "gallery-dl.bin",
+        ("cloudflared", "windows", "x86") => "cloudflared-windows-386.exe",
+        // Windows on ARM runs the x64 build.
+        ("cloudflared", "windows", _) => "cloudflared-windows-amd64.exe",
+        ("cloudflared", "linux", "x86_64") => "cloudflared-linux-amd64",
+        ("cloudflared", "linux", "aarch64") => "cloudflared-linux-arm64",
         _ => return None,
     })
 }
@@ -111,11 +133,18 @@ fn newer(candidate: &str, than: &str) -> bool {
     version_key(candidate) > version_key(than)
 }
 
-/// The sum of `asset` in a sums file ("<hex>  <name>" lines).
+/// The sum of `asset` among published sums: "<hex>  <name>" lines as a
+/// sums file has them, or "<name>: <hex>" lines as release notes do.
 fn sum_of(sums: &str, asset: &str) -> Option<String> {
     sums.lines().find_map(|line| {
-        let (hash, name) = line.trim().split_once(char::is_whitespace)?;
-        let name = name.trim().trim_start_matches('*');
+        let line = line.trim();
+        let (hash, name) = match line.split_once(": ") {
+            Some((name, hash)) => (hash.trim(), name.trim()),
+            None => {
+                let (hash, name) = line.split_once(char::is_whitespace)?;
+                (hash, name.trim().trim_start_matches('*'))
+            }
+        };
         (name == asset && hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit())).then(|| hash.to_ascii_lowercase())
     })
 }
@@ -378,6 +407,9 @@ struct Release {
     tag_name: String,
     #[serde(default)]
     html_url: Option<String>,
+    /// The release's notes, where some projects publish their sums.
+    #[serde(default)]
+    body: Option<String>,
     #[serde(default)]
     assets: Vec<Asset>,
 }
@@ -533,25 +565,27 @@ impl Inner {
             .iter()
             .find(|a| a.name == asset_name)
             .ok_or_else(|| format!("the release {version} has no {asset_name}"))?;
-        let sums_asset = release
-            .assets
-            .iter()
-            .find(|a| a.name == src.sums)
-            .ok_or_else(|| format!("the release {version} publishes no checksums, so it is not installed"))?;
+        let no_sums = || format!("the release {version} publishes no checksums, so it is not installed");
         if asset.size > MAX_SIZE {
             return Err(format!("{asset_name} is larger than expected ({} bytes)", asset.size));
         }
         let client = self.client()?;
-        let sums = client
-            .get(&sums_asset.browser_download_url)
-            .timeout(Duration::from_secs(30))
-            .send()
-            .await
-            .and_then(|r| r.error_for_status())
-            .map_err(|e| format!("could not download the checksums: {e}"))?
-            .text()
-            .await
-            .map_err(|e| format!("could not download the checksums: {e}"))?;
+        let sums = match src.sums {
+            Sums::Asset(file) => {
+                let sums_asset = release.assets.iter().find(|a| a.name == file).ok_or_else(no_sums)?;
+                client
+                    .get(&sums_asset.browser_download_url)
+                    .timeout(Duration::from_secs(30))
+                    .send()
+                    .await
+                    .and_then(|r| r.error_for_status())
+                    .map_err(|e| format!("could not download the checksums: {e}"))?
+                    .text()
+                    .await
+                    .map_err(|e| format!("could not download the checksums: {e}"))?
+            }
+            Sums::Notes => release.body.clone().filter(|notes| !notes.trim().is_empty()).ok_or_else(no_sums)?,
+        };
         let expected = sum_of(&sums, asset_name).ok_or_else(|| format!("the checksums do not list {asset_name}"))?;
         // GitHub states each file's sum too: both must agree.
         if let Some(digest) = asset.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")) {
@@ -758,6 +792,13 @@ mod tests {
         assert_eq!(asset_for("gallery-dl", "linux", "x86_64"), Some("gallery-dl.bin"));
         assert_eq!(asset_for("gallery-dl", "macos", "aarch64"), None, "no macOS build is published");
         assert_eq!(asset_for("ffmpeg", "windows", "x86_64"), None);
+        assert_eq!(asset_for("cloudflared", "windows", "x86_64"), Some("cloudflared-windows-amd64.exe"));
+        assert_eq!(asset_for("cloudflared", "windows", "aarch64"), Some("cloudflared-windows-amd64.exe"));
+        assert_eq!(asset_for("cloudflared", "windows", "x86"), Some("cloudflared-windows-386.exe"));
+        assert_eq!(asset_for("cloudflared", "linux", "aarch64"), Some("cloudflared-linux-arm64"));
+        assert_eq!(asset_for("cloudflared", "macos", "aarch64"), None, "published packed, which is not unpacked here");
+        // It can be installed, but is not one the app installs by itself.
+        assert!(source("cloudflared").is_ok() && !MANAGED_TOOLS.contains(&"cloudflared"));
     }
 
     #[test]
@@ -781,6 +822,19 @@ mod tests {
         assert!(sum_of(sums, "yt-dlp_arm64.exe").is_some(), "a binary-mode star is allowed");
         assert_eq!(sum_of(sums, "yt-dlp_x86.exe"), None, "a sum of the wrong length is no sum");
         assert_eq!(sum_of(sums, "yt-dlp"), None, "names match whole");
+
+        // Sums written into a release's notes, a file to a line.
+        let notes = "### SHA256 Checksums:\n```\n\
+                     cloudflared-windows-386.exe: 272154d4b8a83a2a9bd55502ab27e721838c42772396751eb5a5fc4739c9f23a\n\
+                     cloudflared-windows-amd64.exe: 555B46C85582461D189CAC30D14AD05480D612613801BE9F110B8CE08C5B2113\n\
+                     cloudflared-windows-amd64.msi: b74b\n```\n";
+        assert_eq!(
+            sum_of(notes, "cloudflared-windows-amd64.exe").as_deref(),
+            Some("555b46c85582461d189cac30d14ad05480d612613801be9f110b8ce08c5b2113")
+        );
+        assert_eq!(sum_of(notes, "cloudflared-windows-amd64.msi"), None, "a sum of the wrong length is no sum");
+        assert_eq!(sum_of(notes, "cloudflared-windows-amd64"), None, "names match whole");
+        assert_eq!(sum_of(notes, "SHA256 Checksums"), None);
     }
 
     #[test]

@@ -209,7 +209,7 @@ fn number(field: &str) -> Option<u64> {
     field.trim().parse::<f64>().ok().map(|v| v as u64)
 }
 
-fn friendly(error: &str) -> String {
+pub(crate) fn friendly(error: &str) -> String {
     let error = error.trim_start_matches("ERROR:").trim();
     // Instagram's own words are kept: instagram.rs reads them to tell a
     // private account from a missing post.
@@ -305,6 +305,10 @@ pub struct MediaInfo {
     pub comments: Option<u64>,
     #[serde(default)]
     pub views: Option<u64>,
+    /// What is said in it can be saved as text: it has subtitles, or
+    /// captions the site made (transcript.rs).
+    #[serde(default)]
+    pub transcript: bool,
 }
 
 #[cfg(test)]
@@ -312,7 +316,7 @@ pub(crate) fn read_info_for_tests(info: &serde_json::Value) -> Option<MediaInfo>
     read_info(info)
 }
 
-fn read_info(info: &serde_json::Value) -> Option<MediaInfo> {
+pub(crate) fn read_info(info: &serde_json::Value) -> Option<MediaInfo> {
     let title = info.get("title")?.as_str()?.trim().to_string();
     let mut heights: Vec<u32> = info
         .get("formats")
@@ -373,6 +377,7 @@ fn read_info(info: &serde_json::Value) -> Option<MediaInfo> {
         likes: count("like_count"),
         comments: count("comment_count"),
         views: count("view_count"),
+        transcript: crate::transcript::pick(info).is_some(),
     })
 }
 
@@ -396,6 +401,13 @@ pub(crate) async fn info(inner: &Arc<Inner>, url: &str) -> Result<MediaInfo, Str
 /// A video page's details as yt-dlp reads them (Instagram's without any
 /// sign-in: see `uses_no_sign_in`).
 pub(crate) async fn ytdlp_info(inner: &Arc<Inner>, url: &str) -> Result<MediaInfo, String> {
+    read_info(&*ytdlp_answer(inner, url).await?).ok_or_else(|| "no video was found on this page".into())
+}
+
+/// Everything yt-dlp reads from a video page, as it prints it: the editor
+/// (clip.rs) picks the streams to play from it. The answer is kept for a
+/// while (`kept_answer`).
+pub(crate) async fn ytdlp_answer(inner: &Arc<Inner>, url: &str) -> Result<Arc<serde_json::Value>, String> {
     let mut tries = 0;
     loop {
         tries += 1;
@@ -404,18 +416,63 @@ pub(crate) async fn ytdlp_info(inner: &Arc<Inner>, url: &str) -> Result<MediaInf
                 debug(|| format!("the connection was cut during the lookup (try {tries}), trying again"));
                 tokio::time::sleep(std::time::Duration::from_millis(700)).await;
             }
-            other => return other,
+            Ok(read) => {
+                let read = Arc::new(read);
+                keep_answer(url, &read);
+                return Ok(read);
+            }
+            Err(e) => return Err(e),
         }
     }
 }
 
+/// What yt-dlp read from a page, and when.
+struct Answer {
+    url: String,
+    at: std::time::Instant,
+    read: Arc<serde_json::Value>,
+}
+
+/// The pages read last. Reading one takes seconds, and the same video is
+/// often asked about again straight away: the editor opens a video Home has
+/// just shown, and a clip is cut from the video the editor has open.
+fn answers() -> &'static Mutex<std::collections::VecDeque<Answer>> {
+    static ANSWERS: std::sync::OnceLock<Mutex<std::collections::VecDeque<Answer>>> = std::sync::OnceLock::new();
+    ANSWERS.get_or_init(Default::default)
+}
+
+const ANSWERS_KEPT: usize = 4;
+/// How long an answer is used again: the links in it stop working after a
+/// while, on some sites sooner than on others.
+const ANSWER_FRESH: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+fn keep_answer(url: &str, read: &Arc<serde_json::Value>) {
+    let mut kept = answers().lock().unwrap();
+    kept.retain(|a| a.url != url.trim());
+    kept.push_back(Answer { url: url.trim().to_string(), at: std::time::Instant::now(), read: read.clone() });
+    while kept.len() > ANSWERS_KEPT {
+        kept.pop_front();
+    }
+}
+
+/// What was read of this page a moment ago, if it was.
+pub(crate) fn kept_answer(url: &str) -> Option<Arc<serde_json::Value>> {
+    let kept = answers().lock().unwrap();
+    kept.iter().find(|a| a.url == url.trim() && a.at.elapsed() < ANSWER_FRESH).map(|a| a.read.clone())
+}
+
+/// The site no longer serves what was read of this page: it is read anew next time.
+pub(crate) fn forget_answer(url: &str) {
+    answers().lock().unwrap().retain(|a| a.url != url.trim());
+}
+
 /// How many times a site is asked when the connection keeps being cut.
-const TRIES: u32 = 5;
+pub(crate) const TRIES: u32 = 5;
 
 /// A failure that came from the connection being cut or stalling on the way,
 /// not from the site's answer. Some networks drop a share of the connections
 /// to certain sites; the next try often gets through.
-fn cut_short(error: &str) -> bool {
+pub(crate) fn cut_short(error: &str) -> bool {
     let lower = error.to_ascii_lowercase();
     [
         "eof occurred",
@@ -434,7 +491,7 @@ fn cut_short(error: &str) -> bool {
     .any(|sign| lower.contains(sign))
 }
 
-async fn info_once(inner: &Arc<Inner>, url: &str) -> Result<MediaInfo, String> {
+async fn info_once(inner: &Arc<Inner>, url: &str) -> Result<serde_json::Value, String> {
     let ytdlp = find_tool("yt-dlp").ok_or("yt-dlp is not installed; install it under Settings, Advanced, Engines")?;
     let mut cmd = command(&ytdlp);
     cmd.args(["--encoding", "utf-8", "--no-playlist", "--no-colors", "-J"]);
@@ -464,8 +521,7 @@ async fn info_once(inner: &Arc<Inner>, url: &str) -> Result<MediaInfo, String> {
     }
     serde_json::from_slice::<serde_json::Value>(&out.stdout)
         .ok()
-        .as_ref()
-        .and_then(read_info)
+        .filter(|info| info.is_object())
         .ok_or_else(|| "no video was found on this page".into())
 }
 
@@ -488,7 +544,7 @@ pub(crate) fn named_base(rec: &Record) -> String {
 
 /// yt-dlp with everything both of its uses share: which video, which
 /// quality, what the file is called and how to reach the site.
-fn base_command(ytdlp: &Path, inner: &Arc<Inner>, rec: &Record, suffix: &str, work: &Path) -> Command {
+pub(crate) fn base_command(ytdlp: &Path, inner: &Arc<Inner>, rec: &Record, suffix: &str, work: &Path) -> Command {
     let mut temp = std::ffi::OsString::from("temp:");
     temp.push(work);
     let mut cmd = command(ytdlp);
@@ -521,10 +577,19 @@ fn base_command(ytdlp: &Path, inner: &Arc<Inner>, rec: &Record, suffix: &str, wo
         .and_then(|r| r.named_stem)
         // "%" starts a field in yt-dlp's name pattern.
         .map(|stem| format!("{}.%(ext)s", stem.replace('%', "%%")));
-    if opts.audio_only {
+    if opts.transcript {
+        // Only the words are wanted (transcript.rs): which pictures and
+        // sound the video comes in does not matter, nor that it has any.
+        cmd.args([
+            "--ignore-no-formats-error",
+            "-o",
+            &named.clone().unwrap_or_else(|| format!("%(title).120B [%(id)s]{suffix}.%(ext)s")),
+        ]);
+    } else if opts.audio_only {
         cmd.args([
             "-f",
-            "ba/b",
+            // A clip is cut from a stream served in pieces where there is one (see below).
+            if opts.clip.is_some() { "ba[protocol*=m3u8]/ba/b" } else { "ba/b" },
             "--extract-audio",
             "--audio-format",
             "mp3",
@@ -534,19 +599,34 @@ fn base_command(ytdlp: &Path, inner: &Arc<Inner>, rec: &Record, suffix: &str, wo
             &named.clone().unwrap_or_else(|| format!("%(title).120B [%(id)s]{suffix}.%(ext)s")),
         ]);
     } else {
-        let format = match opts.max_height {
+        let format = match (opts.clip, opts.max_height) {
+            // A clip: from a stream served in pieces (HLS) where the site
+            // has one. Only the pieces the clip spans are fetched, at full
+            // speed; reading into the middle of one large file is held to
+            // the speed the video plays at on some sites (YouTube).
+            (Some(_), height) => {
+                let within = height.map(|h| format!("[height<={h}]")).unwrap_or_default();
+                format!("bv*{within}[protocol*=m3u8]+ba[protocol*=m3u8]/b{within}[protocol*=m3u8]/bv*{within}+ba/b{within}/wv*+ba/w")
+            }
             // Best at or below the wanted height; if the video only exists
             // in larger sizes, the smallest of those.
-            Some(h) => format!("bv*[height<={h}]+ba/b[height<={h}]/wv*+ba/w"),
-            None => "bv*+ba/b".to_string(),
+            (None, Some(h)) => format!("bv*[height<={h}]+ba/b[height<={h}]/wv*+ba/w"),
+            (None, None) => "bv*+ba/b".to_string(),
         };
+        // A clip is for passing on: at its size, the coding every player
+        // and site takes (H.264 with AAC, in an MP4) comes first.
+        if opts.clip.is_some() {
+            cmd.args(["-S", "res,vcodec:h264,acodec:aac"]);
+        }
         // The resolution is part of the name so the same video can be kept
         // in several sizes.
         cmd.args([
             "-f",
             &format,
             "--merge-output-format",
-            "mp4/mkv",
+            // A clip is always an MP4: left to choose, yt-dlp cannot tell
+            // what a stream served in pieces is coded in, and plays safe with MKV.
+            if opts.clip.is_some() { "mp4" } else { "mp4/mkv" },
             "-o",
             &named.unwrap_or_else(|| format!("%(title).120B %(height&{{}}p |)s[%(id)s]{suffix}.%(ext)s")),
         ]);
@@ -986,6 +1066,14 @@ pub(crate) async fn run(
     live: &Arc<Live>,
     rec: &Record,
 ) -> Result<(), Fail> {
+    // What is said in the video, as text, and not the video (transcript.rs).
+    if rec.media_options.transcript {
+        return crate::transcript::run(inner, id, live, rec).await;
+    }
+    // A part of the video (clip.rs): yt-dlp fetches that part alone, on every site.
+    if rec.media_options.clip.is_some() {
+        return run_ytdlp(inner, id, live, rec).await;
+    }
     // Instagram's posts and reels have a downloader of their own (instagram.rs).
     if crate::instagram::is_post(&rec.url) {
         return crate::instagram::run(inner, id, live, rec).await;
@@ -1039,18 +1127,25 @@ pub(crate) async fn run_ytdlp(inner: &Arc<Inner>, id: u64, live: &Arc<Live>, rec
     // A second download of the same video in the same quality keeps its own
     // file: "name (2)", "name (3)" and so on, decided once and remembered.
     let copy = inner.claim_media_copy(id);
-    let suffix = if copy == 0 {
-        String::new()
-    } else {
-        format!(" ({})", copy + 1)
-    };
+    let clip = rec.media_options.clip;
+    // Only the part between two moments is fetched; FFmpeg does the cutting.
+    if clip.is_some() && find_tool("ffmpeg").is_none() {
+        return Err(Fail::Fatal("Clipping a video needs FFmpeg, which is not installed; install it under Settings, Advanced, Engines".into()));
+    }
+    // A clip says in its name which part of the video it is.
+    let suffix = format!(
+        "{}{}",
+        clip.map(|c| format!(" {}", c.tag())).unwrap_or_default(),
+        if copy == 0 { String::new() } else { format!(" ({})", copy + 1) }
+    );
     let work = work_dir(&rec.dir, id);
     std::fs::create_dir_all(&work)
         .map_err(|e| Fail::Fatal(format!("could not create folder: {e}")))?;
 
     // First choice: fetch the video's streams with many connections at once.
     // RUSHDOWNLOAD_NO_FAST_SITE turns this off, for tests.
-    if std::env::var_os("RUSHDOWNLOAD_NO_FAST_SITE").is_none() {
+    // Not for a clip: the streams would be fetched whole.
+    if clip.is_none() && std::env::var_os("RUSHDOWNLOAD_NO_FAST_SITE").is_none() {
         let plan = plan(inner, live, rec, &ytdlp, &suffix, &work).await?;
         debug(|| match &plan {
             Some(p) => format!("{} plain stream(s) found, fetching with many connections", p.streams.len()),
@@ -1080,7 +1175,42 @@ pub(crate) async fn run_ytdlp(inner: &Arc<Inner>, id: u64, live: &Arc<Live>, rec
         }
     }
 
-    let mut cmd = base_command(&ytdlp, inner, rec, &suffix, &work);
+    // A clip of a video that was looked up a moment ago (the editor has it
+    // open) is cut from that answer: reading the page again takes seconds.
+    // Should the site turn the kept answer down, the page is read anew.
+    let kept = clip.and_then(|_| kept_answer(&rec.url)).and_then(|answer| {
+        let file = work.join("page.json");
+        std::fs::write(&file, serde_json::to_vec(&*answer).ok()?).ok()?;
+        Some(file)
+    });
+    if let Some(page) = &kept {
+        match ytdlp_download(inner, id, live, rec, &ytdlp, &suffix, Some(page)).await {
+            Err(Fail::Fatal(e)) => {
+                debug(|| format!("the kept answer did not serve ({e}), reading the page again"));
+                forget_answer(&rec.url);
+                live.downloaded.store(0, Relaxed);
+                live.total_hint.store(0, Relaxed);
+            }
+            other => return other,
+        }
+    }
+    ytdlp_download(inner, id, live, rec, &ytdlp, &suffix, None).await
+}
+
+/// yt-dlp's own downloader, run to its end. `page`: what was already read
+/// of the video's page, in a file; without it yt-dlp reads the page itself.
+async fn ytdlp_download(
+    inner: &Arc<Inner>,
+    id: u64,
+    live: &Arc<Live>,
+    rec: &Record,
+    ytdlp: &Path,
+    suffix: &str,
+    page: Option<&Path>,
+) -> Result<(), Fail> {
+    let clip = rec.media_options.clip;
+    let work = work_dir(&rec.dir, id);
+    let mut cmd = base_command(ytdlp, inner, rec, suffix, &work);
     cmd.args([
         "--newline",
         "--progress",
@@ -1102,7 +1232,26 @@ pub(crate) async fn run_ytdlp(inner: &Arc<Inner>, id: u64, live: &Arc<Live>, rec
     if limit > 0 {
         cmd.arg("--limit-rate").arg(limit.to_string());
     }
-    cmd.arg("--").arg(&rec.url);
+    if let Some(clip) = clip {
+        cmd.arg("--download-sections").arg(clip.section());
+        // FFmpeg fetches a clip, and yt-dlp tells nothing of how far along
+        // it is: FFmpeg is asked to say so itself (read below).
+        let mut ffmpeg = String::from("ffmpeg_o:-progress pipe:1");
+        // Cut exactly where asked: the picture is encoded anew, at the
+        // quick end of the encoder's settings (a third less waiting, for a
+        // file of much the same size). Without this the clip starts at the
+        // picture's nearest key frame, which takes no encoding. Sound alone
+        // is cut where asked as it is.
+        if clip.exact && !rec.media_options.audio_only {
+            cmd.arg("--force-keyframes-at-cuts");
+            ffmpeg.push_str(" -preset veryfast");
+        }
+        cmd.arg("--downloader-args").arg(ffmpeg);
+    }
+    match page {
+        Some(page) => cmd.arg("--load-info-json").arg(page),
+        None => cmd.arg("--").arg(&rec.url),
+    };
 
     let mut child = cmd
         .stdout(Stdio::piped())
@@ -1110,6 +1259,11 @@ pub(crate) async fn run_ytdlp(inner: &Arc<Inner>, id: u64, live: &Arc<Live>, rec
         .spawn()
         .map_err(|e| Fail::Fatal(format!("could not start yt-dlp: {e}")))?;
     let _conn = ConnGuard::new(&live.conns);
+    // FFmpeg fetches a clip and says nothing of how far along it is until
+    // it is done: the download shows as under way from the start.
+    if clip.is_some() {
+        inner.update(id, |r| r.status = Status::Downloading);
+    }
 
     let last_error = Arc::new(Mutex::new(None::<String>));
     if let Some(stderr) = child.stderr.take() {
@@ -1131,6 +1285,8 @@ pub(crate) async fn run_ytdlp(inner: &Arc<Inner>, id: u64, live: &Arc<Live>, rec
     let mut started = false;
     let mut final_path: Option<PathBuf> = None;
     let mut planned_name: Option<String> = None;
+    // How much of a clip FFmpeg has written.
+    let mut written = 0u64;
 
     let stdout = child.stdout.take().expect("stdout is piped");
     let mut lines = OutputLines::new(stdout);
@@ -1161,6 +1317,17 @@ pub(crate) async fn run_ytdlp(inner: &Arc<Inner>, id: u64, live: &Arc<Live>, rec
             if !started {
                 started = true;
                 inner.update(id, |r| r.status = Status::Downloading);
+            }
+        } else if let Some(size) = line.strip_prefix("total_size=") {
+            written = number(size).unwrap_or(written);
+        } else if let (Some(clip), Some(at)) = (clip, line.strip_prefix("out_time_us=")) {
+            // FFmpeg, cutting a clip: how far into it, in millionths of a second.
+            let span = (clip.end_ms - clip.start_ms) * 1000;
+            let at = at.trim().parse::<i64>().unwrap_or(0).clamp(0, span as i64) as u64;
+            live.downloaded.store(written, Relaxed);
+            // The whole is reckoned from the part done, once that says something.
+            if at >= 2_000_000 && written > 0 {
+                live.total_hint.store((written as u128 * span as u128 / at as u128) as u64, Relaxed);
             }
         } else if let Some(path) = line.strip_prefix("OMNINAME|") {
             if let Some(name) = Path::new(path.trim()).file_name() {
@@ -1243,6 +1410,25 @@ pub(crate) fn cleanup(dir: &Path, filename: &str) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_page_read_a_moment_ago_is_not_read_again() {
+        let link = "https://v.test/watch?kept=1";
+        assert!(kept_answer(link).is_none());
+        let read = Arc::new(serde_json::json!({ "title": "Kept" }));
+        keep_answer(&format!(" {link} "), &read);
+        // As the link is typed, spaces around it or not.
+        assert_eq!(kept_answer(link).as_deref(), Some(&*read));
+        assert!(kept_answer("https://v.test/watch?kept=2").is_none());
+        // Only the last few are kept.
+        for other in 0..ANSWERS_KEPT {
+            keep_answer(&format!("https://v.test/other/{other}"), &read);
+        }
+        assert!(kept_answer(link).is_none());
+        keep_answer(link, &read);
+        forget_answer(link);
+        assert!(kept_answer(link).is_none());
+    }
+
     #[tokio::test]
     async fn output_that_is_not_utf8_is_still_read_to_its_end() {
         // "\x96" is a dash in the Windows code page and not valid UTF-8.
@@ -1323,6 +1509,11 @@ mod tests {
         assert_eq!(read.duration, Some(95));
         assert_eq!(read.heights, vec![1080, 720, 360]);
         assert_eq!(read.site.as_deref(), Some("Youtube"));
+        // No subtitles are listed, so no transcript is offered.
+        assert!(!read.transcript);
+        let mut with_captions = info.clone();
+        with_captions["automatic_captions"] = serde_json::json!({ "en": [{ "ext": "vtt", "url": "https://s.test/en.vtt" }] });
+        assert!(read_info(&with_captions).unwrap().transcript);
         assert!(read_info(&serde_json::json!({"formats": []})).is_none());
     }
 

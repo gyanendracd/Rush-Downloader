@@ -75,6 +75,7 @@ const dict: Dict = {
       scheduler: "Планировщик",
       history: "История",
       browser: "Браузер",
+      editor: "Редактор",
       signin: "Вход",
       settings: "Настройки",
       darkMode: "Тёмная тема",
@@ -199,6 +200,7 @@ const dict: Dict = {
     quality: {
       best: "Лучшее",
       audioOnly: "Только аудио",
+      transcript: "Расшифровка",
       fourK: (h: number) => `${h}p 4K`,
     },
 

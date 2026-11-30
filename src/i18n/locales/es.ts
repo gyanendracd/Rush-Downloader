@@ -74,6 +74,7 @@ const dict: Dict = {
       scheduler: "Programador",
       history: "Historial",
       browser: "Navegador",
+      editor: "Editor",
       signin: "Iniciar sesión",
       settings: "Configuración",
       darkMode: "Modo oscuro",
@@ -170,6 +171,7 @@ const dict: Dict = {
     quality: {
       best: "Mejor",
       audioOnly: "Solo audio",
+      transcript: "Transcripción",
       fourK: (h: number) => `${h}p 4K`,
     },
 

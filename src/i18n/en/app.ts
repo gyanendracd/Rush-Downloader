@@ -10,6 +10,7 @@ export const app = {
     scheduler: "Scheduler",
     history: "History",
     browser: "Browser",
+    editor: "Editor",
     signin: "Sign in",
     settings: "Settings",
     darkMode: "Dark Mode",

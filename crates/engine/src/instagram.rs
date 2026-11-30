@@ -584,6 +584,7 @@ async fn info_signed_in(inner: &Arc<Inner>, url: &str) -> Result<MediaInfo, Stri
         likes: details.get("likes").and_then(|v| v.as_u64()),
         comments: details.get("comment_count").and_then(|v| v.as_u64()),
         views: details.get("video_view_count").and_then(|v| v.as_u64()),
+        transcript: false,
     })
 }
 

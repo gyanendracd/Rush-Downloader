@@ -74,6 +74,7 @@ const dict: Dict = {
       scheduler: "Penjadwal",
       history: "Riwayat",
       browser: "Browser",
+      editor: "Editor",
       signin: "Masuk",
       settings: "Pengaturan",
       darkMode: "Mode Gelap",
@@ -170,6 +171,7 @@ const dict: Dict = {
     quality: {
       best: "Terbaik",
       audioOnly: "Hanya audio",
+      transcript: "Transkrip",
       fourK: (h: number) => `${h}p 4K`,
     },
 

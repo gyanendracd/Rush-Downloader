@@ -32,6 +32,7 @@ import {
   Power,
   Puzzle,
   RotateCw,
+  Scissors,
   Search,
   Settings as SettingsGlyph,
   ShieldCheck,
@@ -66,6 +67,7 @@ import {
   isInstagramLink,
   looksLikeUrl,
   QUALITIES,
+  choiceOptions,
   qualityOptions,
   savePref,
   SIGN_IN_SITES,
@@ -99,8 +101,8 @@ import { LumenButton } from "./LumenButton";
 import { DownloadRow, Dropdown, FileIcon, IconBtn, Modal, useApp, type ProgressStyle, Select } from "./ui";
 import { dateText, ENGLISH_CHANGE_LANGUAGE, formatLocale, languageOptionLabel, listText, type Locale, locale, LOCALES, num, pct, setLocale, t } from "./i18n";
 
-export type Nav = "home" | "downloads" | "scheduler" | "history" | "browser" | "signin" | "settings";
-export const NAVS: readonly Nav[] = ["home", "downloads", "scheduler", "history", "browser", "signin", "settings"];
+export type Nav = "home" | "downloads" | "scheduler" | "history" | "browser" | "editor" | "signin" | "settings";
+export const NAVS: readonly Nav[] = ["home", "downloads", "scheduler", "history", "browser", "editor", "signin", "settings"];
 
 export interface RowHandlers {
   selection: Set<number>;
@@ -312,10 +314,7 @@ export function BrowserView(props: {
       await api.add({
         url: pageUrl,
         via_site: true,
-        media:
-          pageChoice === "audio"
-            ? { max_height: null, audio_only: true }
-            : { max_height: pageChoice === "best" ? null : Number(pageChoice), audio_only: false },
+        media: choiceOptions(pageChoice),
       });
       setStarted((set) => new Set(set).add(pageUrl));
       actions.toast(t.views.downloadStarted);
@@ -552,6 +551,8 @@ export function BrowserView(props: {
                   { value: "best", label: t.views.quality.best },
                   ...pageVideo.heights.map((h) => ({ value: String(h), label: t.common.quality.height(String(h)) })),
                   { value: "audio", label: t.views.quality.audioOnly },
+                  // What is said in it, as text: only for a video that has subtitles or captions.
+                  ...(pageVideo.transcript ? [{ value: "transcript", label: t.views.quality.transcript }] : []),
                 ]}
               />
               {started.has(pageUrl) ? (
@@ -994,7 +995,7 @@ export function HomeView(props: {
   const [listHeights, setListHeights] = useState<number[] | null>(null);
   const [sizing, setSizing] = useState(false);
   const [looking, setLooking] = useState(false);
-  /** "best", "audio" or a height such as "720". */
+  /** "best", "audio", "transcript" or a height such as "720". */
   const [choice, setChoice] = useState("best");
   /** A page the site downloader cannot read, whose video is being caught out of sight. */
   const [catchLink, setCatchLink] = useState<string | null>(null);
@@ -1429,12 +1430,8 @@ export function HomeView(props: {
     if (await actions.submitLink(url, media)) setUrl("");
   }
 
-  /** What a choice on a video's card asks for: "best", "audio" or a height. */
-  function mediaFor(picked: string): MediaOptions {
-    return picked === "audio"
-      ? { max_height: null, audio_only: true }
-      : { max_height: picked === "best" ? null : Number(picked), audio_only: false };
-  }
+  /** What a choice on a video's card asks for: "best", "audio", "transcript" or a height. */
+  const mediaFor = choiceOptions;
 
   /** An Instagram post has two choices, and each is its own download button:
    * "Best" saves the original, "Audio only" its sound. */
@@ -1736,7 +1733,13 @@ export function HomeView(props: {
               <span className="video-thumb video-thumb-empty" aria-hidden="true" />
             )}
             <div className="video-body">
-              <h2 className="video-title" title={video.title}>{video.title}</h2>
+              <div className="video-head">
+                <h2 className="video-title" title={video.title}>{video.title}</h2>
+                {/* A part of it can be cut out on the Editor page, where its length is known. */}
+                {!!video.duration && (
+                  <IconBtn icon={Scissors} label={t.editor.clipThis} outlined onClick={() => actions.clip(link, video)} />
+                )}
+              </div>
               <p className="video-meta">
                 {[
                   video.site,
@@ -1754,6 +1757,8 @@ export function HomeView(props: {
                     label: h === 2160 ? t.views.quality.fourK(h) : t.common.quality.height(String(h)),
                   })),
                   { value: "audio", label: t.views.quality.audioOnly },
+                  // What is said in it, as text: only for a video that has subtitles or captions.
+                  ...(video.transcript ? [{ value: "transcript", label: t.views.quality.transcript }] : []),
                 ].map((option) => (
                   <button
                     key={option.value}

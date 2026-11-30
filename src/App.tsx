@@ -15,6 +15,7 @@ import {
   Play,
   Plus,
   ScanSearch,
+  Scissors,
   Settings as SettingsGlyph,
   Square,
   Sun,
@@ -41,6 +42,7 @@ import {
   type Settings,
 } from "./api";
 import { ScheduleDialog, SchedulerView } from "./Scheduler";
+import { EditorView, type EditorStart } from "./Editor";
 import { DetailDialog } from "./Detail";
 import { PairPrompt } from "./Bridge";
 import { BatchDetail, BatchDialog } from "./Batch";
@@ -107,6 +109,7 @@ const MAIN_NAV: { nav: Nav; icon: LucideIcon }[] = [
   { nav: "scheduler", icon: CalendarClock },
   { nav: "history", icon: HistoryGlyph },
   { nav: "browser", icon: Globe },
+  { nav: "editor", icon: Scissors },
   { nav: "signin", icon: KeyRound },
   { nav: "settings", icon: SettingsGlyph },
 ];
@@ -184,6 +187,8 @@ export default function App() {
   const fromLinkBox = useRef<Set<number>>(new Set());
   /** A page to open as soon as the Browser page shows. */
   const [browseStart, setBrowseStart] = useState<{ url: string; fetch: boolean } | null>(null);
+  /** A video to open as soon as the Editor page shows. */
+  const [editorStart, setEditorStart] = useState<EditorStart | null>(null);
   /** A site whose sign-in page the Sign in page opens as it appears. */
   const [signInStart, setSignInStart] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -361,9 +366,11 @@ export default function App() {
     };
     // Tells the user when the same link is already in the list (running,
     // paused, finished or failed) before a second copy starts.
-    const checkDuplicate = async (link: string): Promise<"go" | "show" | "cancel"> => {
+    const checkDuplicate = async (link: string, transcript = false): Promise<"go" | "show" | "cancel"> => {
       const url = link.trim();
-      const twins = downloadsRef.current.filter((d) => d.url === url);
+      // A video and its transcript are different files: neither is a copy
+      // of the other. Nor is a clip cut from it a copy of the video.
+      const twins = downloadsRef.current.filter((d) => d.url === url && !!d.transcript === transcript && !d.clip);
       // The one still on its way matters most, then a failed one, then a finished one.
       const rank = (d: Download) => (d.status === "completed" ? 2 : d.status === "failed" ? 1 : 0);
       const twin = [...twins].sort((a, b) => rank(a) - rank(b))[0];
@@ -495,6 +502,12 @@ export default function App() {
         setNavState("browser");
         savePref("nav", "browser");
       },
+      clip: (url, info) => {
+        setEditorStart({ url, info });
+        setInspected(null);
+        setNavState("editor");
+        savePref("nav", "editor");
+      },
       submitLink: async (text, media) => {
         const link = text.trim();
         if (!link) return false;
@@ -509,7 +522,7 @@ export default function App() {
           toast(siteBlockedText(site), "error");
           return false;
         }
-        const duplicate = await checkDuplicate(link);
+        const duplicate = await checkDuplicate(link, !!media?.transcript);
         if (duplicate !== "go") return duplicate === "show";
         if (site?.support === "files") {
           setSiteSource(link);
@@ -805,6 +818,7 @@ export default function App() {
         { id: "nav-home", group: c.groupGoTo, label: c.home, icon: House, shortcut: "Ctrl 1", run: () => setNav("home") },
         { id: "nav-downloads", group: c.groupGoTo, label: c.downloads, icon: DownloadGlyph, shortcut: "Ctrl 2", run: () => setNav("downloads") },
         { id: "nav-scheduler", group: c.groupGoTo, label: t.app.nav.scheduler, icon: CalendarClock, run: () => setNav("scheduler") },
+        { id: "nav-editor", group: c.groupGoTo, label: t.app.nav.editor, icon: Scissors, run: () => setNav("editor") },
         { id: "nav-settings", group: c.groupGoTo, label: c.settings, icon: SettingsGlyph, shortcut: "Ctrl ,", run: () => setNav("settings") },
         { id: "about", group: c.groupGoTo, label: c.about, icon: Info, run: () => setAboutOpen(true) },
       ];
@@ -915,6 +929,9 @@ export default function App() {
           {shownNav === "history" && <HistoryView onMenu={onMenu} />}
           {shownNav === "browser" && (
             <BrowserView quality={quality} go={setNav} start={browseStart} onStarted={() => setBrowseStart(null)} />
+          )}
+          {shownNav === "editor" && (
+            <EditorView quality={quality} go={setNav} start={editorStart} onStarted={() => setEditorStart(null)} />
           )}
           {shownNav === "signin" && <SignInView start={signInStart} onStarted={() => setSignInStart(null)} />}
           {shownNav === "settings" && (

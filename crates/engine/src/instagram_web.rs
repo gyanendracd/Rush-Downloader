@@ -435,6 +435,7 @@ impl Post {
             likes: self.likes,
             comments: self.comments,
             views: None,
+            transcript: false,
         }
     }
 }

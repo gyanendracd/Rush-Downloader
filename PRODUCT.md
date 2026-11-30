@@ -35,6 +35,8 @@ Built and working:
 
 - Multi-connection HTTP/HTTPS downloads with dynamic segment splitting, pause, resume across restarts, queue, global speed limit.
 - Site downloads through yt-dlp and ffmpeg, with a resolution choice and audio-only (MP3).
+- A video's transcript as a text file, where the video has subtitles or captions made by the site.
+- Editor page: a clip is cut out of a site video between two moments chosen while it plays; only that part is downloaded.
 - Page scan that lists video, audio and stream links found on a page.
 - Per download: copy link, open file, show in folder, delete file, remove from list, retry.
 - Settings: download folder, connections per download, downloads at once, speed limit.

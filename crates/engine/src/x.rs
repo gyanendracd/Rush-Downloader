@@ -258,6 +258,7 @@ impl Post {
             likes: self.likes,
             comments: self.replies,
             views: None,
+            transcript: false,
         }
     }
 

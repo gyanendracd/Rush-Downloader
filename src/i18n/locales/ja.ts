@@ -74,6 +74,7 @@ const dict: Dict = {
       scheduler: "スケジューラー",
       history: "履歴",
       browser: "ブラウザー",
+      editor: "エディター",
       signin: "サインイン",
       settings: "設定",
       darkMode: "ダークモード",
@@ -169,6 +170,7 @@ const dict: Dict = {
     quality: {
       best: "最高",
       audioOnly: "音声のみ",
+      transcript: "文字起こし",
       fourK: (h: number) => `${h}p 4K`,
     },
 

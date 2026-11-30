@@ -10,6 +10,8 @@ export const views = {
   quality: {
     best: "Best",
     audioOnly: "Audio only",
+    /** What is said in the video, saved as a text file. */
+    transcript: "Transcript",
     /** 2160 */
     fourK: (h: number) => `${h}p 4K`,
   },

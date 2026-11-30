@@ -74,6 +74,7 @@ const dict: Dict = {
       scheduler: "예약",
       history: "기록",
       browser: "브라우저",
+      editor: "편집기",
       signin: "로그인",
       settings: "설정",
       darkMode: "다크 모드",
@@ -168,6 +169,7 @@ const dict: Dict = {
     quality: {
       best: "최고",
       audioOnly: "오디오만",
+      transcript: "스크립트",
       fourK: (h: number) => `${h}p 4K`,
     },
 

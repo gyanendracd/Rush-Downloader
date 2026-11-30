@@ -38,7 +38,7 @@ async fn posts_are_looked_up_and_saved_with_no_sign_in() {
                 continue;
             }
             let id = engine
-                .add(NewDownload { url: link.to_string(), via_site: true, media: MediaOptions { max_height: None, audio_only }, ..Default::default() })
+                .add(NewDownload { url: link.to_string(), via_site: true, media: MediaOptions { max_height: None, audio_only, ..Default::default() }, ..Default::default() })
                 .unwrap();
             let mut done = None;
             for _ in 0..720 {

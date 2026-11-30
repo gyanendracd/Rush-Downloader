@@ -46,6 +46,10 @@ export interface Download {
   speed: number;
   resumable: boolean;
   media: boolean;
+  /** What is said in the page's video, as a text file, and not the video. */
+  transcript?: boolean;
+  /** A part of the page's video, cut out of it, and not the whole video. */
+  clip?: boolean;
   /** A BitTorrent download; `path` is the torrent's own folder. */
   torrent: boolean;
   connections: number;
@@ -262,6 +266,30 @@ export interface FileNet {
 export interface MediaOptions {
   max_height: number | null;
   audio_only: boolean;
+  /** Save what is said in the video as a text file, and not the video. */
+  transcript?: boolean;
+  /** Save only the part of the video between two moments. */
+  clip?: Clip | null;
+}
+
+/** A part of a video: only it is downloaded. */
+export interface Clip {
+  /** Where it starts and ends, in thousandths of a second from the video's start. */
+  start_ms: number;
+  end_ms: number;
+  /** Cut exactly at those moments (the clip is encoded anew); without it
+   *  the clip starts at the key frame before its start. */
+  exact?: boolean;
+}
+
+/** A video page as the Editor opens it. */
+export interface ClipSource {
+  info: MediaInfo;
+  /** The stream the Editor's player plays (see `api.previewUrl`); null
+   *  where the site serves nothing it can play. */
+  video: string | null;
+  /** Its sound, where the picture's stream carries none. */
+  audio: string | null;
 }
 
 export interface NewDownload {
@@ -393,6 +421,8 @@ export interface MediaInfo {
   likes?: number | null;
   comments?: number | null;
   views?: number | null;
+  /** What is said in it can be saved as text: it has subtitles or captions. */
+  transcript?: boolean;
 }
 
 /** A link to Instagram (other than a profile, which Home reads as a
@@ -785,6 +815,10 @@ export const api = {
   /** Changes a download's connection; a running one restarts with it and carries on. */
   setDownloadProxy: (id: number, choice: ProxyChoice) => invoke<void>("set_download_proxy", { id, choice }),
   mediaInfo: (url: string) => invoke<MediaInfo>("media_info", { url }),
+  /** Opens a video page for the Editor: its details and the streams to play. Nothing is downloaded. */
+  clipSource: (url: string) => invoke<ClipSource>("clip_source", { url }),
+  /** The address the Editor's player reads one of those streams from. */
+  previewUrl: (stream: string) => convertFileSrc(stream, "rushpreview"),
   /** The profile a link points at, or null for any other link. */
   profileOf: (url: string) => invoke<ProfileRef | null>("profile_of", { url }),
   /** Whether a page is a whole collection (someone's videos, photos or tracks)
@@ -1202,6 +1236,15 @@ export const QUALITIES: readonly { readonly value: string; readonly label: strin
 
 export function qualityOptions(value: string): MediaOptions {
   return (QUALITIES.find((q) => q.value === value) ?? QUALITIES[0]).options;
+}
+
+/** What a choice on a video's card asks for: "best", "audio", "transcript"
+ *  (offered where the video has one) or a height such as "720". */
+export function choiceOptions(picked: string): MediaOptions {
+  if (picked === "transcript") return { max_height: null, audio_only: false, transcript: true };
+  return picked === "audio"
+    ? { max_height: null, audio_only: true }
+    : { max_height: picked === "best" ? null : Number(picked), audio_only: false };
 }
 
 /** A .torrent file on this computer, given as a path (quotes allowed). */

@@ -752,8 +752,12 @@ export const mockApi = {
     const id = nextId++;
     const name = isTorrent
       ? "Sample Collection"
-      : request.filename || decodeURIComponent(request.url.split("/").pop() || "download");
-    downloads = [...downloads, make({ id, url: request.url, filename: name, status: "queued", torrent: isTorrent })];
+      : request.media?.transcript
+        ? "Conference keynote [a1b2c3].txt"
+        : request.media?.clip
+          ? "Conference keynote 1080p [a1b2c3] clip 1m05s-1m35s.mp4"
+        : request.filename || decodeURIComponent(request.url.split("/").pop() || "download");
+    downloads = [...downloads, make({ id, url: request.url, filename: name, status: "queued", torrent: isTorrent, transcript: !!request.media?.transcript, clip: !!request.media?.clip })];
     emit();
     return id;
   },
@@ -991,8 +995,19 @@ export const mockApi = {
       duration: 3765,
       heights: [2160, 1440, 1080, 720, 480, 360, 240, 144],
       site: "Example",
+      // A page with "silent" in its link has no subtitles, so no transcript is offered.
+      transcript: !/silent/i.test(url),
     };
   },
+  // The Editor: sample data has no stream to play, so the page shows the
+  // video's picture and the clip is set by its times. A link with "broken"
+  // in it cannot be opened.
+  clipSource: async (url: string) => {
+    await new Promise((r) => setTimeout(r, 900));
+    if (/broken/i.test(url)) throw "no video was found on this page";
+    return { info: await mockApi.mediaInfo(url), video: null, audio: null };
+  },
+  previewUrl: (stream: string) => stream,
   torrentPreview: async (source: string): Promise<TorrentPreview> => {
     await new Promise((r) => setTimeout(r, 900));
     if (/broken/i.test(source)) throw "Could not read this torrent";

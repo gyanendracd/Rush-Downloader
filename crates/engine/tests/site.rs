@@ -36,7 +36,7 @@ async fn a_video_page_is_looked_up_and_its_download_gets_under_way() {
         assert!(!info.title.is_empty());
 
         let id = engine
-            .add(NewDownload { url: link.to_string(), via_site: true, media: MediaOptions { max_height: Some(360), audio_only: false }, ..Default::default() })
+            .add(NewDownload { url: link.to_string(), via_site: true, media: MediaOptions { max_height: Some(360), audio_only: false, ..Default::default() }, ..Default::default() })
             .unwrap();
         let started = Instant::now();
         let mut under_way = None;

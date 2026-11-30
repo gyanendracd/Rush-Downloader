@@ -74,6 +74,7 @@ const dict: Dict = {
       scheduler: "计划任务",
       history: "历史记录",
       browser: "浏览器",
+      editor: "编辑器",
       signin: "登录",
       settings: "设置",
       darkMode: "深色模式",
@@ -168,6 +169,7 @@ const dict: Dict = {
     quality: {
       best: "最佳",
       audioOnly: "仅音频",
+      transcript: "文字稿",
       fourK: (h: number) => `${h}p 4K`,
     },
 

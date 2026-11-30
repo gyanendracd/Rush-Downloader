@@ -82,6 +82,7 @@ const dict: Dict = {
       scheduler: "المُجدوِل",
       history: "السجل",
       browser: "المتصفح",
+      editor: "المحرر",
       signin: "تسجيل الدخول",
       settings: "الإعدادات",
       darkMode: "الوضع الداكن",
@@ -216,6 +217,7 @@ const dict: Dict = {
     quality: {
       best: "الأفضل",
       audioOnly: "الصوت فقط",
+      transcript: "النص المكتوب",
       fourK: (h: number) => `${h}p 4K`,
     },
 

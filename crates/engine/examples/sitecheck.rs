@@ -132,7 +132,7 @@ async fn check(engine: &Engine, mode: &str, url: &str) -> Result<String, String>
                 let id = engine.add(NewDownload {
                     url: url.into(),
                     via_site: true,
-                    media: MediaOptions { max_height: low, audio_only: low.is_none() },
+                    media: MediaOptions { max_height: low, audio_only: low.is_none(), ..Default::default() },
                     ..Default::default()
                 })?;
                 let (bytes, secs, path) = wait(engine, id, 220).await?;

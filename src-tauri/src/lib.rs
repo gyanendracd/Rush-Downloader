@@ -1,5 +1,5 @@
 use rushdownload_engine::{
-    Engine, Found, ItemInfo, LinkCheck, MediaInfo, MediaOptions, NewDownload, PlaylistInfo, ProfileFace, ProfileRef, ScheduleInfo, ScheduleSpec, Settings, SiteFile, SiteFiles, SiteKind, Status, TaskInfo, ToolStatus,
+    ClipSource, Engine, Found, ItemInfo, LinkCheck, MediaInfo, MediaOptions, NewDownload, PlaylistInfo, ProfileFace, ProfileRef, ScheduleInfo, ScheduleSpec, Settings, SiteFile, SiteFiles, SiteKind, Status, TaskInfo, ToolStatus,
     TorrentPreview,
 };
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, WebviewUrl};
@@ -8,6 +8,7 @@ use tauri_plugin_opener::OpenerExt;
 mod after;
 mod extension;
 mod logging;
+mod preview;
 mod proxies;
 mod requests;
 mod shell;
@@ -67,6 +68,14 @@ async fn link_size(state: State<'_, AppState>, url: String, referer: String, age
 async fn media_info(state: State<'_, AppState>, url: String) -> Result<MediaInfo, String> {
     let engine = state.0.clone();
     engine.media_info(&url).await
+}
+
+/// A video page as the editor opens it: its details, and the streams its
+/// player reads (preview.rs). Nothing is downloaded.
+#[tauri::command]
+async fn clip_source(state: State<'_, AppState>, url: String) -> Result<ClipSource, String> {
+    let engine = state.0.clone();
+    engine.clip_source(&url).await
 }
 
 /// Whether copied links are picked up. Off stops the clipboard being read.
@@ -1009,6 +1018,7 @@ pub fn run() {
             Some(vec![shell::AUTOSTART_ARG]),
         ))
         .on_window_event(shell::on_window_event)
+        .register_asynchronous_uri_scheme_protocol(preview::SCHEME, preview::serve)
         .setup(|app| {
             // RUSHDOWNLOAD_STATE_DIR points the app at a separate list and
             // settings, so it can be tested without touching the real ones.
@@ -1111,6 +1121,7 @@ pub fn run() {
             site_files,
             add_site_files,
             media_info,
+            clip_source,
             link_size,
             profile_of,
             collection_of,

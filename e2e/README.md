@@ -37,6 +37,7 @@ From the project root. Pick any empty folder for `<test-folder>`.
    node e2e/cdp.mjs e2e/t6_one_box.js
    node e2e/cdp.mjs e2e/t7_path.js
    node e2e/cdp.mjs e2e/t7_torrent_file.js
+   node e2e/cdp.mjs e2e/t24_editor_clip.js
    ```
 
 Each prints what it observed as JSON, or `FAILED:` with the step that timed out.
@@ -54,6 +55,7 @@ Each prints what it observed as JSON, or `FAILED:` with the step that timed out.
 - `t7_torrent_file.js`: a .torrent file's path in the link box opening the torrent dialog, its file list and save folder, the selection gating Download, the download starting, and cancelling removing its folder. It needs the internet and a .torrent file: put its path in `t7_path.js` and run that first. Set `$env:RUSHDOWNLOAD_NO_DHT = "1"` before `launch.ps1` to keep Windows Firewall from asking about the test copy.
 - `t8_signin_open.js` then `t8_signin_check.js`: a site's page opening inside the Sign in page, saving and closing it, and forgetting sign-ins removing the kept cookies and the site's browser data. It opens a public page and signs in to nothing; it needs the internet.
 - `t9_signin_page.js`: the Sign in page through its own buttons: a site opens, "Save sign-in and close" returns to the list, a visit without signing in is not reported as signed in, and leaving the page closes the site.
+- `t24_editor_clip.js`: a real video's link pasted on Home, the scissors on its card opening it on the Editor page, the video playing without being downloaded, moving along it, "Start here" and a typed end, and ten seconds of it downloading as a clip. It reports how long the opening, the first picture and the clip took. Needs the internet, yt-dlp and FFmpeg.
 - `t12_browser_catch.js`: the Browser page opening a page that plays a video, catching the video file, downloading it and naming it after the page. Start `python e2e/video_page.py <any .mp4> 8766` first.
 - `t13_failed_to_browser.js`: a page link that cannot be downloaded from the link alone, and its row menu opening that page on the Browser page. Needs `e2e/video_page.py` on port 8766.
 - `t14_open_direct.js` with `read_site.mjs`: the embedded browser reaching Cloudflare's check page through the app's secure-DNS proxy. Launch the test copy by hand with `RUSHDOWNLOAD_DNS_PROXY_PORT=38975`, `secure_dns` on in its settings and `--proxy-server=http://127.0.0.1:38975` added to `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`; then `node e2e/read_site.mjs "dns over"` should report DoH as Yes.

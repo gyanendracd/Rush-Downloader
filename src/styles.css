@@ -10212,3 +10212,318 @@ img.ig-face {
 .home-site-error .btn {
   flex: none;
 }
+
+/* ---------- the Editor page: a clip is cut out of a video (Editor.tsx) ---------- */
+
+/* Home's video card: the title, and the scissors that open the video in the Editor */
+.video-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.video-head .video-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.video-head .icon-btn {
+  width: 30px;
+  height: 30px;
+  margin-top: -2px;
+  color: var(--accent);
+}
+
+.page-editor {
+  overflow-y: auto;
+}
+
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(820px, 100%);
+  margin: 0 auto;
+  padding-bottom: 8px;
+}
+
+.editor .page-intro {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.editor-open {
+  display: flex;
+  gap: 8px;
+}
+
+.editor-open input {
+  flex: 1;
+  background: var(--surface);
+}
+
+.editor-open .btn {
+  height: 38px;
+}
+
+.editor .note {
+  max-width: none;
+  margin: 0;
+}
+
+.editor-empty {
+  flex: none;
+  padding: 56px 24px;
+}
+
+.editor-empty .empty-icon {
+  color: var(--text-3);
+}
+
+.editor-name {
+  overflow: hidden;
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* the player: a dark stage whatever the theme, as a video's own edge is */
+.editor-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  width: 100%;
+  height: min(46vh, 430px);
+  min-height: 190px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: #0b0c0f;
+}
+
+/* the whole picture, whatever its shape, inside the stage */
+.editor-stage video,
+.editor-stage img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.editor-stage video {
+  cursor: pointer;
+}
+
+.editor-blank {
+  width: 100%;
+  height: 100%;
+}
+
+.editor-opening {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 26px 16px 14px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.72), transparent);
+  color: #fff;
+  font-size: 12.5px;
+}
+
+.editor-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.editor-clock {
+  margin-inline-start: 4px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.editor-clock strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* the timeline: the whole video as a bar, the chosen part filled, a handle at each end */
+.editor-timeline {
+  padding: 0 9px;
+}
+
+.clip-track {
+  position: relative;
+  height: 44px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--track);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.clip-chosen {
+  position: absolute;
+  inset-block: -1px;
+  border-block: 2px solid var(--accent-solid);
+  background: var(--accent-soft);
+  pointer-events: none;
+}
+
+.clip-playhead {
+  position: absolute;
+  inset-block: -5px;
+  width: 2px;
+  margin-inline-start: -1px;
+  border-radius: 1px;
+  background: var(--text);
+  pointer-events: none;
+}
+
+.clip-handle {
+  position: absolute;
+  inset-block: -1px;
+  width: 14px;
+  padding: 0;
+  border: 0;
+  background: var(--accent-solid);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+/* each handle sits outside the part it bounds, so a short clip's two never overlap */
+.clip-handle.is-start {
+  margin-inline-start: -14px;
+  border-radius: var(--r-sm) 0 0 var(--r-sm);
+}
+
+.clip-handle.is-end {
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+}
+
+.clip-handle::after {
+  content: "";
+  position: absolute;
+  inset: 13px 6px;
+  border-radius: 1px;
+  background: var(--on-accent);
+  opacity: 0.9;
+}
+
+.clip-handle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.clip-scale {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.editor-part {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.editor-time {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.editor-time input {
+  width: 118px;
+  height: 34px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.editor-length {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 0 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.editor-length strong {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.editor-output {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.editor-output .video-choices {
+  margin-top: 0;
+}
+
+.editor-exact {
+  align-items: flex-start;
+}
+
+.editor-exact .toggle-dot {
+  margin-top: 1px;
+}
+
+.editor-exact small {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.editor-go {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+}
+
+.editor-summary {
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .clip-chosen {
+    background: color-mix(in srgb, var(--accent-solid) 26%, transparent);
+  }
+}

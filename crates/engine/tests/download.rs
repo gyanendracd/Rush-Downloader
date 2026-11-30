@@ -293,6 +293,7 @@ async fn site_download_honours_resolution_and_audio_only() {
             media: MediaOptions {
                 max_height: Some(360),
                 audio_only: false,
+                ..Default::default()
             },
             ..Default::default()
         })
@@ -303,6 +304,7 @@ async fn site_download_honours_resolution_and_audio_only() {
             media: MediaOptions {
                 max_height: None,
                 audio_only: true,
+                ..Default::default()
             },
             ..Default::default()
         })
@@ -763,6 +765,7 @@ async fn site_speed_with_many_connections() {
             media: MediaOptions {
                 max_height: Some(720),
                 audio_only: false,
+                ..Default::default()
             },
             ..Default::default()
         })
@@ -1143,6 +1146,7 @@ async fn named_site_downloads_in_other_qualities_get_files_of_their_own() {
         media: MediaOptions {
             max_height: height,
             audio_only: false,
+            ..Default::default()
         },
         ..Default::default()
     };
@@ -1196,6 +1200,7 @@ async fn playlist_link_downloads_into_a_folder_named_after_it() {
             media: MediaOptions {
                 max_height: Some(144),
                 audio_only: false,
+                ..Default::default()
             },
             ..Default::default()
         })

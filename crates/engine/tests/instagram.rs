@@ -36,7 +36,7 @@ async fn a_reel_downloads_in_its_original_quality_and_as_sound_alone() {
 
     for audio_only in [false, true] {
         let id = engine
-            .add(NewDownload { url: link.clone(), via_site: true, media: MediaOptions { max_height: None, audio_only }, ..Default::default() })
+            .add(NewDownload { url: link.clone(), via_site: true, media: MediaOptions { max_height: None, audio_only, ..Default::default() }, ..Default::default() })
             .unwrap();
         let mut done = None;
         for _ in 0..600 {
@@ -146,7 +146,7 @@ async fn posts_are_read_and_saved_as_a_visitors_page_reads_them() {
                 continue;
             }
             let id = engine
-                .add(NewDownload { url: link.to_string(), via_site: true, media: MediaOptions { max_height: None, audio_only }, ..Default::default() })
+                .add(NewDownload { url: link.to_string(), via_site: true, media: MediaOptions { max_height: None, audio_only, ..Default::default() }, ..Default::default() })
                 .unwrap();
             let mut done = None;
             for _ in 0..600 {

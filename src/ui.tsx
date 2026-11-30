@@ -67,6 +67,7 @@ import {
   type Category,
   type Download,
   type LinkCheck,
+  type MediaInfo,
   type MediaOptions,
   type Settings,
 } from "./api";
@@ -98,10 +99,14 @@ export interface Actions {
    *  With `fetch`, the app also starts the player, so the video's qualities
    *  show up by themselves. Downloading stays the user's choice. */
   browse: (url: string, fetch?: boolean) => void;
+  /** Opens a video on the Editor page, to cut a clip from it. `info`:
+   *  what is already known of it, shown while it is opened. */
+  clip: (url: string, info?: MediaInfo) => void;
   /** Asks before a link that is already downloading is started again.
    *  "go": start it; "show": the user opened the running one instead;
-   *  "cancel": do nothing. */
-  checkDuplicate: (link: string) => Promise<"go" | "show" | "cancel">;
+   *  "cancel": do nothing. `transcript`: the link's transcript is asked
+   *  for, which only an earlier transcript of it is a copy of. */
+  checkDuplicate: (link: string, transcript?: boolean) => Promise<"go" | "show" | "cancel">;
   /** Starts whatever the text is: torrents go to the torrent dialog, every
    *  other link starts downloading. Resolves false when nothing was started. */
   submitLink: (text: string, media?: MediaOptions) => Promise<boolean>;

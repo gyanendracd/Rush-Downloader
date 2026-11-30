@@ -7,6 +7,7 @@
 mod batch;
 mod bundle;
 mod checksum;
+mod clip;
 mod deps;
 mod dns;
 mod gateway;
@@ -33,6 +34,7 @@ mod torrent_split;
 mod webseed;
 mod task;
 mod threads;
+mod transcript;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
@@ -45,6 +47,7 @@ use tokio::sync::watch;
 
 pub use batch::BatchInfo;
 pub use checksum::{parse_expected, CheckState, Checksum, HashAlgo};
+pub use clip::{Clip, ClipSource, PreviewChunk};
 pub use deps::{ToolInfo, ToolPhase, ToolProgress, ToolSource, MANAGED_TOOLS};
 pub use media::MediaInfo;
 pub use organize::{FileCategory, Organize};
@@ -203,6 +206,13 @@ pub struct MediaOptions {
     /// Save only the sound, as an MP3.
     #[serde(default)]
     pub audio_only: bool,
+    /// Save what is said in the video as a text file, and not the video.
+    #[serde(default)]
+    pub transcript: bool,
+    /// Save only the part of the video between two moments; the rest of
+    /// it is not downloaded.
+    #[serde(default)]
+    pub clip: Option<Clip>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -287,6 +297,10 @@ pub struct TaskInfo {
     pub resumable: bool,
     /// Downloaded from a web page through the site backend.
     pub media: bool,
+    /// What is said in the page's video, as a text file, and not the video.
+    pub transcript: bool,
+    /// A part of the page's video, cut out of it, and not the whole video.
+    pub clip: bool,
     /// A BitTorrent download; `path` is the torrent's own folder.
     pub torrent: bool,
     pub connections: usize,
@@ -667,6 +681,8 @@ impl Entry {
             speed: self.speed as u64,
             resumable: r.resumable,
             media: r.media,
+            transcript: r.media_options.transcript,
+            clip: r.media_options.clip.is_some(),
             torrent: r.torrent,
             connections: r.connections,
             active_connections: self.live.as_ref().map_or(0, |l| l.conns.load(Relaxed)),
@@ -1287,6 +1303,18 @@ impl Engine {
         media::info(&self.inner, url).await
     }
 
+    /// A video page as the editor opens it: its details, and the streams
+    /// to play while a part of it is chosen. Nothing is downloaded.
+    pub async fn clip_source(&self, url: &str) -> Result<ClipSource, String> {
+        clip::source(&self.inner, url).await
+    }
+
+    /// A piece of a stream the editor is playing, starting at byte `start`
+    /// and going no further than `end`.
+    pub async fn preview_chunk(&self, token: &str, start: u64, end: Option<u64>) -> Result<PreviewChunk, String> {
+        clip::chunk(&self.inner, token, start, end).await
+    }
+
     /// What the app does with a link of a site it knows: lists its files
     /// for the user to pick from, or says why it cannot. `None` for any
     /// other link. Read from the link alone.
@@ -1549,6 +1577,9 @@ impl Engine {
     }
 
     pub fn add(&self, new: NewDownload) -> Result<u64, String> {
+        if let Some(problem) = new.media.clip.and_then(|clip| clip.problem()) {
+            return Err(problem.into());
+        }
         let profile = self.profile_for(&new);
         let id = {
             let mut st = self.inner.state.lock().unwrap();

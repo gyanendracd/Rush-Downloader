@@ -72,7 +72,17 @@ pub(crate) fn command(program: &Path) -> Command {
     // that are not Python ignore both.
     cmd.env("PYTHONUNBUFFERED", "1");
     let name = program.file_stem().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+    // Both programs read a configuration file of the user's own, if this
+    // computer has one, and do what it says on top of what they are asked
+    // here: one that keeps a video's details beside it ("--write-info-json",
+    // a "metadata" step in gallery-dl) put those files beside the app's
+    // downloads too. The app says everything it wants itself, so they are
+    // run without it.
+    if name.starts_with("yt-dlp") {
+        cmd.arg("--ignore-config");
+    }
     if name.starts_with("gallery-dl") {
+        cmd.arg("--config-ignore");
         cmd.arg("-o").arg(r#"output.stdout={"encoding": "utf-8", "errors": "replace", "line_buffering": true}"#);
     }
     #[cfg(windows)]
@@ -269,6 +279,42 @@ pub(crate) fn remove_work_dir(dir: &Path, id: u64) {
     let target = work_dir(dir, id);
     if target.parent() == Some(dir) && target.is_dir() {
         let _ = std::fs::remove_dir_all(&target);
+    }
+}
+
+/// The copy of the user's sign-in a helper program is handed for one run
+/// (see `Inner::add_sign_in`).
+pub(crate) const SIGN_IN_COPY: &str = ".rush-cookies.txt";
+
+/// What one run of a site download keeps in its private folder for itself
+/// alone: the copy of the sign-in, and what was read of the page. The next
+/// run makes its own.
+const RUN_ONLY: [&str; 2] = [SIGN_IN_COPY, "page.json"];
+
+/// A site download stopped before it was done (paused, or failed): what
+/// only that run used goes from its private folder, the pieces a later run
+/// goes on from stay, and a folder with nothing left in it goes too. A
+/// download that failed before it fetched anything leaves nothing behind
+/// this way, and a paused one does not keep the user's sign-in in the
+/// download folder while it waits.
+pub(crate) fn tidy_work_dir(dir: &Path, id: u64) {
+    let work = work_dir(dir, id);
+    if work.parent() != Some(dir) {
+        return;
+    }
+    for name in RUN_ONLY {
+        let _ = std::fs::remove_file(work.join(name));
+    }
+    // Only an empty folder is removed by this call.
+    let _ = std::fs::remove_dir(&work);
+}
+
+/// Deletes a file when the run that made it ends, however it ends.
+pub(crate) struct RunFile(pub(crate) PathBuf);
+
+impl Drop for RunFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
     }
 }
 
@@ -1066,6 +1112,19 @@ pub(crate) async fn run(
     live: &Arc<Live>,
     rec: &Record,
 ) -> Result<(), Fail> {
+    let outcome = run_as_its_kind(inner, id, live, rec).await;
+    // Every way of fetching works in the download's private folder, and
+    // each has several ways to end. What is left there is settled here,
+    // once, for all of them.
+    match outcome {
+        // Done: the file is in its place, and nothing made on the way is needed again.
+        Ok(()) => remove_work_dir(&rec.dir, id),
+        Err(_) => tidy_work_dir(&rec.dir, id),
+    }
+    outcome
+}
+
+async fn run_as_its_kind(inner: &Arc<Inner>, id: u64, live: &Arc<Live>, rec: &Record) -> Result<(), Fail> {
     // What is said in the video, as text, and not the video (transcript.rs).
     if rec.media_options.transcript {
         return crate::transcript::run(inner, id, live, rec).await;
@@ -1409,6 +1468,35 @@ pub(crate) fn cleanup(dir: &Path, filename: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stopped_download_keeps_only_the_pieces_it_goes_on_from() {
+        let dir = std::env::temp_dir().join(format!("rush-work-dir-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // One that failed before it fetched anything: the folder goes whole.
+        std::fs::create_dir_all(work_dir(&dir, 1)).unwrap();
+        std::fs::write(work_dir(&dir, 1).join(SIGN_IN_COPY), b"a sign-in").unwrap();
+        std::fs::write(work_dir(&dir, 1).join("page.json"), b"{}").unwrap();
+        // One that was paused part-way: its piece stays, the rest goes.
+        std::fs::create_dir_all(work_dir(&dir, 2)).unwrap();
+        std::fs::write(work_dir(&dir, 2).join(SIGN_IN_COPY), b"a sign-in").unwrap();
+        std::fs::write(work_dir(&dir, 2).join("stream-0.part"), b"half a video").unwrap();
+        // Beside them: a file of the user's own, and another download's folder.
+        std::fs::write(dir.join("page.json"), b"the user's").unwrap();
+        std::fs::create_dir_all(work_dir(&dir, 3)).unwrap();
+        std::fs::write(work_dir(&dir, 3).join(SIGN_IN_COPY), b"in use").unwrap();
+
+        tidy_work_dir(&dir, 1);
+        tidy_work_dir(&dir, 2);
+        assert!(!work_dir(&dir, 1).exists());
+        let kept: Vec<_> = std::fs::read_dir(work_dir(&dir, 2)).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(kept, ["stream-0.part"]);
+        assert!(dir.join("page.json").is_file());
+        assert!(work_dir(&dir, 3).join(SIGN_IN_COPY).is_file());
+        // a download with no folder of its own is nothing to tidy
+        tidy_work_dir(&dir, 4);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_page_read_a_moment_ago_is_not_read_again() {

@@ -33,7 +33,7 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use crate::task::{ConnGuard, Fail, Live, Seg};
-use crate::torrent::{open, remove_data, worker_session};
+use crate::torrent::{open, remove_data, remove_left_out, worker_session};
 use crate::webseed::WebSeeds;
 use crate::{FileNet, Inner, Record, Status, TorrentFileProgress};
 
@@ -50,6 +50,8 @@ pub(crate) struct Listed {
     torrent: Vec<u8>,
     /// Each chosen file: its place in the torrent, folders then name, size.
     files: Vec<(usize, Vec<String>, u64)>,
+    /// The files that were not chosen, folders then name.
+    left_out: Vec<Vec<String>>,
     /// Peers met while reading what it holds (for a magnet link).
     peers: Vec<SocketAddr>,
 }
@@ -84,8 +86,19 @@ pub(crate) async fn list(client: &reqwest::Client, session: &Arc<Session>, rec: 
         })
         .filter(|(_, path, _)| !path.is_empty())
         .collect();
+    // Every engine makes these too (see `torrent::remove_left_out`).
+    let left_out: Vec<Vec<String>> = match only {
+        Some(only) => listed
+            .info
+            .iter_file_details()
+            .enumerate()
+            .filter(|(i, f)| !f.attrs().padding && !only.contains(i))
+            .map(|(_, f)| f.filename.to_vec())
+            .collect(),
+        None => Vec::new(),
+    };
     let peers = listed.seen_peers;
-    (files.len() >= 2).then_some(Listed { torrent, files, peers })
+    (files.len() >= 2).then_some(Listed { torrent, files, left_out, peers })
 }
 
 /// How far one file's own engine has got.
@@ -115,7 +128,7 @@ pub(crate) async fn run(
     listed: Listed,
     had: u64,
 ) -> Result<(), Fail> {
-    let Listed { torrent, files, peers } = listed;
+    let Listed { torrent, files, left_out, peers } = listed;
     let total: u64 = files.iter().map(|(_, _, len)| len).sum();
     live.total_hint.store(total, Relaxed);
     inner.update(id, |r| r.total = Some(total));
@@ -206,6 +219,9 @@ pub(crate) async fn run(
         remove_data(&rec.dir, folder_name);
     }
     if outcome.is_ok() {
+        // Every engine has stopped: the files they made for what was not chosen go.
+        let chosen: Vec<Vec<String>> = files.iter().map(|(_, path, _)| path.clone()).collect();
+        remove_left_out(folder, &left_out, &chosen);
         let finished: Vec<TorrentFileProgress> = files
             .iter()
             .map(|(_, path, len)| TorrentFileProgress { path: path.clone(), len: *len, done: *len, net: None })

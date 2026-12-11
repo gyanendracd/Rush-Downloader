@@ -3,7 +3,7 @@
 // from main.tsx only when the app is not running inside Tauri in dev mode and
 // is never part of a production build.
 
-import type { FolderListing, Place, ShareReach, ShareSession, SharedItem, PairRequest, PairedExtension, RequestBook, RequestOptions, HashAlgo, ToolInfo, AfterAllNotice, BatchInfo, Download, MediaOptions, LinkCheck, Found, NewDownload, PasswordChange, ProfileFace, ProxyBook, ProxyChoice, ProxyProfile, ProxyTest, Schedule, ScheduleSpec, Settings, SiteFile, SiteFiles, SiteKind, ToolStatus, TorrentPreview } from "./api";
+import type { EditCaption, EditMedia, EditProject, SavedEdit, FolderListing, Place, ShareReach, ShareSession, SharedItem, PairRequest, PairedExtension, RequestBook, RequestOptions, HashAlgo, ToolInfo, AfterAllNotice, BatchInfo, Download, MediaOptions, LinkCheck, Found, NewDownload, PasswordChange, ProfileFace, ProxyBook, ProxyChoice, ProxyProfile, ProxyTest, Schedule, ScheduleSpec, Settings, SiteFile, SiteFiles, SiteKind, ToolStatus, TorrentPreview } from "./api";
 
 const MB = 1024 * 1024;
 const now = Math.floor(Date.now() / 1000);
@@ -673,6 +673,12 @@ const sharedLink = (items: SharedItem[], old?: ShareSession): ShareSession => {
   };
 };
 
+/** Who hears how far the Editor's render has got, and whether it was stopped. */
+const renderListeners = new Map<symbol, (at: number) => void>();
+let renderStopped = false;
+/** The Editor projects saved while the page is open. */
+let savedEdits: (SavedEdit & { doc: unknown })[] = [];
+
 export const mockApi = {
   list: async () => rollUp(downloads),
   newShare: async (paths: string[]) => {
@@ -820,7 +826,15 @@ export const mockApi = {
   trustServerKey: async (id: number) => {
     downloads = downloads.map((x) => (x.id === id ? { ...x, server_key: null, error: null, status: "queued" as const } : x));
   },
-  pickAnyFile: async (title?: string) => (/share/i.test(title ?? "") ? "D:\\Videos\\holiday-2026.mp4" : "C:\\Users\\me\\.ssh\\id_ed25519"),
+  // A sticker or a song for the Editor, a video for Share File, a key for everything else.
+  pickAnyFile: async (title?: string) =>
+    /share/i.test(title ?? "")
+      ? "D:\\Videos\\holiday-2026.mp4"
+      : /music/i.test(title ?? "")
+        ? "D:\\Music\\Summer song.mp3"
+        : /picture/i.test(title ?? "")
+          ? "D:\\Pictures\\sticker.png"
+          : "C:\\Users\\me\\.ssh\\id_ed25519",
   requestProfiles: async () => structuredClone(requestBook),
   saveRequestProfile: async (id: number, name: string, options: RequestOptions, password: PasswordChange, cookies: PasswordChange) => {
     if (!name.trim()) throw "Give the profile a name of up to 60 characters";
@@ -1165,6 +1179,84 @@ export const mockApi = {
     return { info: await mockApi.mediaInfo(url), video: null, audio: null };
   },
   previewUrl: (stream: string) => stream,
+  // Files added to an Editor project: a picture plays as a drawn sample,
+  // a video has no stream (its name stands in for it), and anything else
+  // is turned away.
+  editMedia: async (path: string): Promise<EditMedia> => {
+    await new Promise((r) => setTimeout(r, 300));
+    const name = path.split(/[\\/]/).pop() ?? path;
+    if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(name)) {
+      const sticker = /sticker|logo/i.test(name);
+      const picture =
+        "data:image/svg+xml," +
+        encodeURIComponent(
+          sticker
+            ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><circle cx="60" cy="60" r="56" fill="#ffcf33"/><circle cx="42" cy="48" r="8" fill="#222"/><circle cx="78" cy="48" r="8" fill="#222"/><path d="M34 74q26 26 52 0" stroke="#222" stroke-width="8" fill="none" stroke-linecap="round"/></svg>'
+            : '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#f4a259"/><circle cx="300" cy="80" r="44" fill="#ffe8a3"/><path d="M0 230l110-90 90 70 70-50 130 100v40H0z" fill="#5b8e7d"/></svg>',
+        );
+      return { kind: "image", path, name, duration_ms: null, width: sticker ? 120 : 400, height: sticker ? 120 : 300, has_audio: false, stream: picture };
+    }
+    if (/\.(mp4|m4v|mov|webm|mkv|avi)$/i.test(name)) {
+      return { kind: "file", path, name, duration_ms: 12_400, width: 1080, height: 1920, has_audio: true, stream: null };
+    }
+    if (/\.(mp3|m4a|aac|wav|ogg|opus|flac)$/i.test(name)) {
+      return { kind: "sound", path, name, duration_ms: 95_000, width: null, height: null, has_audio: true, stream: null };
+    }
+    throw "This file is not a video or a picture FFmpeg can read";
+  },
+  // A recording is kept here without its length known, so the page goes by how long it recorded.
+  saveVoice: async (recorded: Uint8Array): Promise<EditMedia> => {
+    await new Promise((r) => setTimeout(r, 400));
+    if (recorded.length === 0) throw "Nothing was recorded";
+    const path = "C:\\Users\\me\\AppData\\Roaming\\RushDownload\\Voice-overs\\Voice-over.m4a";
+    return { kind: "sound", path, name: "Voice-over.m4a", duration_ms: null, width: null, height: null, has_audio: true, stream: null };
+  },
+  renderEdit: async (project: EditProject): Promise<string> => {
+    if (project.clips.length === 0) throw "Add a clip to the timeline first";
+    renderStopped = false;
+    for (let step = 0; step <= 20; step++) {
+      if (renderStopped) throw "Export stopped";
+      renderListeners.forEach((cb) => cb(step / 20));
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    const name = (project.name.trim() || "Edited video").replace(/[<>:"/\\|?*]/g, "_");
+    return `${settings.download_dir}\\${name}.${project.export.format}`;
+  },
+  onEditProgress: (cb: (at: number) => void) => {
+    const key = Symbol();
+    renderListeners.set(key, cb);
+    return Promise.resolve(() => {
+      renderListeners.delete(key);
+    });
+  },
+  cancelRender: async () => {
+    renderStopped = true;
+  },
+  openRender: async (_path: string) => {},
+  revealRender: async (_path: string) => {},
+  // A link with "silent" in it has no subtitles; any other has a few lines.
+  editCaptions: async (url: string): Promise<EditCaption[]> => {
+    await new Promise((r) => setTimeout(r, 500));
+    if (/silent/i.test(url)) throw "This video has no subtitles, and the site made no captions for it";
+    const lines = ["Welcome back to the channel", "Today we are trying something new", "Let me show you how it works", "It only takes a minute", "And that is all there is to it"];
+    return lines.map((text, i) => ({ start_ms: 1000 + i * 2500, end_ms: 3200 + i * 2500, text }));
+  },
+  // Projects are kept for as long as the page is open.
+  saveEdit: async (name: string, doc: unknown): Promise<SavedEdit> => {
+    if (!name.trim()) throw "Give the project a name";
+    const saved = { name: name.trim(), saved_ms: Date.now() };
+    savedEdits = [{ ...saved, doc: structuredClone(doc) }, ...savedEdits.filter((x) => x.name !== saved.name)];
+    return saved;
+  },
+  savedEdits: async (): Promise<SavedEdit[]> => savedEdits.map(({ name, saved_ms }) => ({ name, saved_ms })),
+  openEdit: async (name: string): Promise<unknown> => {
+    const found = savedEdits.find((x) => x.name === name);
+    if (!found) throw `The project "${name}" could not be read`;
+    return structuredClone(found.doc);
+  },
+  deleteEdit: async (name: string) => {
+    savedEdits = savedEdits.filter((x) => x.name !== name);
+  },
   torrentPreview: async (source: string): Promise<TorrentPreview> => {
     await new Promise((r) => setTimeout(r, 900));
     if (/broken/i.test(source)) throw "Could not read this torrent";

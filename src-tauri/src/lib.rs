@@ -6,6 +6,7 @@ use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, We
 use tauri_plugin_opener::OpenerExt;
 
 mod after;
+mod editing;
 mod extension;
 mod logging;
 mod preview;
@@ -1142,6 +1143,17 @@ pub fn run() {
             add_site_files,
             media_info,
             clip_source,
+            editing::edit_media,
+            editing::render_edit,
+            editing::cancel_render,
+            editing::open_render,
+            editing::reveal_render,
+            editing::save_voice,
+            editing::edit_captions,
+            editing::save_edit,
+            editing::saved_edits,
+            editing::open_edit,
+            editing::delete_edit,
             link_size,
             profile_of,
             collection_of,

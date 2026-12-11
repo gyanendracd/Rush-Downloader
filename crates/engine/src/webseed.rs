@@ -130,7 +130,7 @@ impl<'a> Value<'a> {
 const PATH_PART: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'_').remove(b'.').remove(b'~');
 
 /// A file or folder name that stays inside the torrent's own folder.
-fn safe_part(part: &str) -> bool {
+pub(crate) fn safe_part(part: &str) -> bool {
     !part.is_empty() && part != "." && part != ".." && !part.contains(['/', '\\', ':', '\0'])
 }
 

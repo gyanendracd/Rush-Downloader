@@ -206,6 +206,46 @@ pub(crate) fn remove_data(dir: &Path, folder: &str) {
     }
 }
 
+/// A torrent of which only some files were chosen is done: the files that
+/// were not chosen go from its folder.
+///
+/// The torrent library makes every file a torrent lists when it starts,
+/// chosen or not, and writes a piece that holds the end of one file and the
+/// start of the next into both. Left alone, every file that was not asked
+/// for stays in the torrent's folder, empty or holding a few bytes of its
+/// start or end, in folders of its own: the text files, samples and
+/// pictures a torrent comes with, which the user had unticked.
+///
+/// They stay until the torrent is done: when a paused torrent goes on, the
+/// library checks its pieces against them. Only what the torrent itself
+/// lists is touched, each file by its exact place in the folder the app
+/// made for this download; nothing is looked for by its kind of name, and a
+/// folder goes only once it is empty.
+pub(crate) fn remove_left_out(folder: &Path, left_out: &[Vec<String>], chosen: &[Vec<String>]) {
+    // Windows takes "Notes.txt" and "notes.txt" for one file.
+    let same = |a: &[String], b: &[String]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.to_lowercase() == y.to_lowercase());
+    let inside = |parts: &[String]| parts.iter().fold(folder.to_path_buf(), |path, part| path.join(part));
+    for path in left_out {
+        if path.is_empty() || !path.iter().all(|part| crate::webseed::safe_part(part)) {
+            continue;
+        }
+        // A torrent may list one place twice; a chosen file is never removed.
+        if chosen.iter().any(|kept| same(kept, path)) {
+            continue;
+        }
+        let file = inside(path);
+        if std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file()) {
+            let _ = std::fs::remove_file(&file);
+        }
+        // Its folders, the innermost first, for as long as they are empty.
+        for depth in (1..path.len()).rev() {
+            if std::fs::remove_dir(inside(&path[..depth])).is_err() {
+                break;
+            }
+        }
+    }
+}
+
 /// The port peers are asked to connect to. A fixed one, the way other
 /// clients keep theirs, so a router's forwarding of it keeps working.
 const LISTEN_PORT: u16 = 51381;
@@ -524,8 +564,10 @@ pub(crate) async fn run(
     let mut total = 0u64;
     let mut by_swarm = false;
     let mut peer_bytes = 0u64;
-    // Each chosen file's place in the torrent, path and size, read once.
+    // Each chosen file's place in the torrent, path and size, read once;
+    // and the paths of the files that were not chosen.
     let mut names: Option<Vec<(usize, Vec<String>, u64)>> = None;
+    let mut left_out: Vec<Vec<String>> = Vec::new();
     let outcome = loop {
         tokio::select! {
             _ = live.cancel.cancelled() => break Err(Fail::Cancelled),
@@ -538,6 +580,7 @@ pub(crate) async fn run(
         // peer side by side, wherever in the torrent they fall.
         if names.is_none() {
             names = handle.with_metadata(|m| file_names(&m.file_infos, rec.only_files.as_deref())).ok();
+            left_out = handle.with_metadata(|m| files_left_out(&m.file_infos, rec.only_files.as_deref())).unwrap_or_default();
         }
         if let Some(names) = &names {
             let files = files_progress(names, &stats.file_progress);
@@ -656,6 +699,10 @@ pub(crate) async fn run(
         (outcome, _) => outcome,
     };
     if outcome.is_ok() {
+        // The library has let go of the folder: the files it made there
+        // for what was not chosen go.
+        let chosen: Vec<Vec<String>> = names.iter().flatten().map(|(_, path, _)| path.clone()).collect();
+        remove_left_out(&folder, &left_out, &chosen);
         live.downloaded.store(total, Relaxed);
         // Finished: every chosen file is whole, web-seeded parts included.
         let files: Vec<TorrentFileProgress> = {
@@ -690,6 +737,18 @@ fn file_names(infos: &librqbit::FileInfos, only: Option<&[usize]>) -> Vec<(usize
                 .collect();
             (i, path, f.len)
         })
+        .collect()
+}
+
+/// The paths of the torrent's files that were not chosen (never padding,
+/// which the library keeps no file for). None when everything is downloaded.
+fn files_left_out(infos: &librqbit::FileInfos, only: Option<&[usize]>) -> Vec<Vec<String>> {
+    let Some(only) = only else { return Vec::new() };
+    infos
+        .iter()
+        .enumerate()
+        .filter(|(i, f)| !f.attrs.padding && !only.contains(i))
+        .map(|(_, f)| f.relative_filename.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect())
         .collect()
 }
 
@@ -738,6 +797,50 @@ mod tests {
         assert_eq!(default_name("magnet:?xt=urn:btih:ABC&dn=Some+File%20Name&tr=x"), "Some File Name");
         assert_eq!(default_name("magnet:?xt=urn:btih:ABC"), "Torrent");
         assert_eq!(default_name("https://example.test/a/ubuntu-24.04.iso.torrent"), "ubuntu-24.04.iso");
+    }
+
+    #[test]
+    fn files_that_were_not_chosen_go_and_nothing_else_does() {
+        let base = std::env::temp_dir().join(format!("rush-torrent-left-out-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let folder = base.join("downloads").join("Show");
+        std::fs::create_dir_all(folder.join("Sample")).unwrap();
+        std::fs::create_dir_all(folder.join("Extras").join("Art")).unwrap();
+        std::fs::create_dir_all(base.join("other")).unwrap();
+        let path = |parts: &[&str]| parts.iter().map(|p| p.to_string()).collect::<Vec<String>>();
+        for file in [
+            folder.join("video.mkv"),
+            folder.join("notes.nfo"),
+            folder.join("Sample").join("sample.mkv"),
+            folder.join("Extras").join("Art").join("cover.jpg"),
+            folder.join("Extras").join("subs.srt"),
+            // not the torrent's: something the user put there
+            folder.join("my own notes.txt"),
+            base.join("other").join("notes.nfo"),
+        ] {
+            std::fs::write(file, b"x").unwrap();
+        }
+        let chosen = [path(&["video.mkv"]), path(&["Extras", "subs.srt"])];
+        let left_out = [
+            path(&["notes.nfo"]),
+            path(&["Sample", "sample.mkv"]),
+            path(&["Extras", "Art", "cover.jpg"]),
+            // the same place as a chosen file, written another way
+            path(&["VIDEO.MKV"]),
+            // places outside the torrent's folder are never followed
+            path(&["..", "..", "other", "notes.nfo"]),
+            path(&["../../other/notes.nfo"]),
+            path(&[]),
+        ];
+        remove_left_out(&folder, &left_out, &chosen);
+        assert!(!folder.join("notes.nfo").exists());
+        assert!(!folder.join("Sample").exists(), "its folder went with its only file");
+        assert!(!folder.join("Extras").join("Art").exists());
+        assert!(folder.join("Extras").join("subs.srt").is_file(), "a folder that still holds a chosen file stays");
+        assert!(folder.join("video.mkv").is_file());
+        assert!(folder.join("my own notes.txt").is_file(), "a file the torrent does not list is not touched");
+        assert!(base.join("other").join("notes.nfo").is_file());
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

@@ -280,6 +280,15 @@ async fn look_up(inner: &Arc<Inner>, live: &Arc<Live>, rec: &Record, ytdlp: &Pat
 
 /// Saves the transcript of the video at the download's link as a text file.
 pub(crate) async fn run(inner: &Arc<Inner>, id: u64, live: &Arc<Live>, rec: &Record) -> Result<(), Fail> {
+    let saved = save(inner, id, live, rec).await;
+    // A transcript is small and fetched in one go: a run that stopped has
+    // nothing a later one goes on from. What it read of the page and the
+    // subtitles it fetched go with its private folder, however it ended.
+    remove_work_dir(&rec.dir, id);
+    saved
+}
+
+async fn save(inner: &Arc<Inner>, id: u64, live: &Arc<Live>, rec: &Record) -> Result<(), Fail> {
     let ytdlp = find_tool("yt-dlp").ok_or_else(|| {
         Fail::Fatal("A transcript is read from the video's page. That needs yt-dlp, which is not installed; install it under Settings, Advanced, Engines".into())
     })?;
@@ -408,7 +417,6 @@ pub(crate) async fn run(inner: &Arc<Inner>, id: u64, live: &Arc<Live>, rec: &Rec
         r.filename = final_name.clone();
         r.total = Some(size);
     });
-    remove_work_dir(&rec.dir, id);
     Ok(())
 }
 

@@ -1497,6 +1497,56 @@ fn file_away(folder: &Path, file: &Path) {
     }
 }
 
+/// Whether a file still in the incoming folder when the downloader has
+/// ended is a finished photo or video, and not a piece of one.
+///
+/// Pieces are left when a file's download was given up on, or was stopped
+/// and then not gone on with: the part fetched so far (".part"), yt-dlp's
+/// notes on it (".ytdl"), a stream's pieces not yet put together
+/// (".part-Frag12"), a video's picture and sound before they are joined
+/// ("name.f137.mp4", "name.f251.webm"), and the joined file while FFmpeg
+/// writes it ("name.temp.mp4"). gallery-dl hands some sites' videos to
+/// yt-dlp, so its folder can hold the same. Filed away as if they were
+/// finished, they would sit among the profile's files as videos without
+/// sound and files nothing opens; they go with the incoming folder instead.
+///
+/// yt-dlp moves each finished file out of the incoming folder itself, so
+/// for it only a file named the way it was asked to name them
+/// ("title [id].mp4") is one it had finished and not yet moved. When the
+/// sound alone is wanted, that is the MP3: the file it is made from has
+/// the same kind of name until it is.
+fn finished_in_incoming(name: &str, by_ytdlp: bool, sound_only: bool) -> bool {
+    let lower = name.to_ascii_lowercase();
+    let (stem, ext) = lower.rsplit_once('.').unwrap_or((lower.as_str(), ""));
+    if matches!(ext, "part" | "ytdl" | "tmp" | "temp") || lower.contains(".part-frag") {
+        return false;
+    }
+    // "name.temp" and "name.f137": what comes after the name's last dot.
+    let tag = stem.rsplit_once('.').map(|(_, tag)| tag).unwrap_or_default();
+    let one_stream = tag.strip_prefix('f').is_some_and(|format| {
+        format.starts_with(|c: char| c.is_ascii_digit()) || ["hls", "dash", "http"].iter().any(|kind| format.starts_with(kind))
+    });
+    if tag == "temp" || one_stream {
+        return false;
+    }
+    if by_ytdlp {
+        return stem.ends_with(']') && (!sound_only || ext == "mp3");
+    }
+    true
+}
+
+/// Files away what the downloader finished and did not announce; the
+/// pieces of unfinished files stay in the incoming folder, which is
+/// removed after this.
+fn file_away_finished(folder: &Path, incoming: &Path, by_ytdlp: bool, sound_only: bool) {
+    for (path, _) in files_in(incoming) {
+        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if finished_in_incoming(&name, by_ytdlp, sound_only) {
+            file_away(folder, &path);
+        }
+    }
+}
+
 /// The files in the incoming folder, each with the size it has right now.
 /// A folder's listing is not enough for these: on Windows it gives the size
 /// a file had when it was last closed, so one that is still being written
@@ -2180,8 +2230,11 @@ pub(crate) async fn run(
             cmd.arg("--range").arg(format!("1-{n}"));
         }
     }
-    // The user's sign-in, if they made one.
+    // The user's sign-in, if they made one. The downloader is handed a copy
+    // of it in the profile's folder, which goes when this run ends, however
+    // it ends: a paused or failed download does not keep it there.
     inner.add_sign_in(&mut cmd, Some(&folder), &rec.proxy);
+    let _sign_in_copy = crate::media::RunFile(folder.join(crate::media::SIGN_IN_COPY));
     if by_ytdlp {
         cmd.arg("--");
     }
@@ -2325,11 +2378,7 @@ pub(crate) async fn run(
         }
     }
     // Anything finished that was not announced still gets filed away.
-    for (path, _) in files_in(&incoming) {
-        if !matches!(extension(&path).as_str(), "part" | "ytdl" | "tmp") {
-            file_away(&folder, &path);
-        }
-    }
+    file_away_finished(&folder, &incoming, by_ytdlp, rec.media_options.audio_only);
     remove_working_files(&folder);
     let (bytes, count) = tally(&folder);
     live.downloaded.store(bytes, Relaxed);
@@ -2901,6 +2950,55 @@ ERROR: [vk:uservideos] @someone: Unable to extract cursor data"));
         assert!(!folder.join(".rush-archive.sqlite3").exists());
         assert!(folder.join(IMAGES).join("a.jpg").is_file());
         discard_unfinished(&base, "../elsewhere");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn pieces_of_unfinished_files_are_not_filed_as_finished() {
+        let base = std::env::temp_dir().join(format!("rush-profile-pieces-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        // What yt-dlp leaves of videos it gave up on, beside one it had finished.
+        let pieces = [
+            "Second [bbb].f137.mp4",
+            "Second [bbb].f251.webm",
+            "Third [ccc].mp4.part",
+            "Third [ccc].mp4.ytdl",
+            "Third [ccc].mp4.part-Frag12",
+            "Third [ccc].mp4.part-Frag13.part",
+            "Fourth [ddd].temp.mp4",
+            "Fifth [eee].fhls-1080.mp4",
+        ];
+        let folder = base.join("A channel");
+        for dir in [VIDEOS, INCOMING] {
+            std::fs::create_dir_all(folder.join(dir)).unwrap();
+        }
+        for name in pieces.iter().chain(&["First [aaa].mp4"]) {
+            std::fs::write(folder.join(INCOMING).join(name), b"12345").unwrap();
+        }
+        file_away_finished(&folder, &folder.join(INCOMING), true, false);
+        remove_working_files(&folder);
+        let kept: Vec<String> = on_disk(&folder).into_iter().map(|i| i.title).collect();
+        assert_eq!(kept, ["First [aaa].mp4"], "the finished video alone");
+        assert!(!folder.join(INCOMING).exists(), "the pieces went with the incoming folder");
+
+        // The sound alone: the file an MP3 is still to be made from is not one.
+        assert!(finished_in_incoming("Song [aaa].mp3", true, true));
+        assert!(!finished_in_incoming("Song [aaa].webm", true, true));
+        assert!(finished_in_incoming("Song [aaa].webm", true, false));
+
+        // gallery-dl names files after the site's own names, and writes
+        // more than photos and videos (a post's text); the same pieces go.
+        let folder = base.join("someone (Site)");
+        for dir in [IMAGES, VIDEOS, INCOMING] {
+            std::fs::create_dir_all(folder.join(dir)).unwrap();
+        }
+        for name in ["photo.v2.jpg", "notes.txt", "clip.mp4", "clip2.mp4.part", "clip2.mp4.part-Frag3", "clip3.fdash-video=1200.mp4", "clip4.temp.mp4"] {
+            std::fs::write(folder.join(INCOMING).join(name), b"12345").unwrap();
+        }
+        file_away_finished(&folder, &folder.join(INCOMING), false, false);
+        remove_working_files(&folder);
+        let kept: Vec<String> = on_disk(&folder).into_iter().map(|i| i.title).collect();
+        assert_eq!(kept, ["clip.mp4", "notes.txt", "photo.v2.jpg"]);
         let _ = std::fs::remove_dir_all(&base);
     }
 

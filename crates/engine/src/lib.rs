@@ -10,6 +10,7 @@ mod checksum;
 mod clip;
 mod deps;
 mod dns;
+mod edit;
 mod gateway;
 mod instagram;
 mod instagram_web;
@@ -48,6 +49,7 @@ use tokio::sync::watch;
 pub use batch::BatchInfo;
 pub use checksum::{parse_expected, CheckState, Checksum, HashAlgo};
 pub use clip::{Clip, ClipSource, PreviewChunk};
+pub use edit::{Canvas, Caption, ClipKind, EditClip, EditMedia, EditProject, ExportFormat, ExportSettings, Fit, ImageLayer, Look, Motion, SavedEdit, SoundLayer, TextLayer, Transition, VideoLayer, View, FILTERS, REVERSE_LONGEST, TRANSITIONS};
 pub use deps::{ToolInfo, ToolPhase, ToolProgress, ToolSource, MANAGED_TOOLS};
 pub use media::MediaInfo;
 pub use organize::{FileCategory, Organize};
@@ -1326,6 +1328,53 @@ impl Engine {
         clip::chunk(&self.inner, token, start, end).await
     }
 
+    /// A video or picture on this computer, as the editor adds it to a
+    /// project: its length, size and the stream its player reads.
+    pub async fn edit_media(&self, path: &str) -> Result<EditMedia, String> {
+        edit::media(path).await
+    }
+
+    /// Renders an editor project with FFmpeg into the downloads folder,
+    /// telling how far along it is (0 to 1); resolves with the finished file.
+    /// One at a time.
+    pub async fn render_edit(&self, project: EditProject, progress: impl Fn(f64) + Send + Sync + 'static) -> Result<PathBuf, String> {
+        edit::render(&self.inner, project, Arc::new(progress)).await
+    }
+
+    /// Stops the render under way, if there is one.
+    pub fn cancel_render(&self) {
+        edit::cancel();
+    }
+
+    /// Keeps a voice-over the editor recorded, in `dir`; resolves with the
+    /// sound file it is kept as, ready to put under the video.
+    pub async fn save_voice(&self, recorded: &[u8], dir: &Path) -> Result<EditMedia, String> {
+        edit::keep_voice(recorded, dir).await
+    }
+
+    /// A video page's subtitles, timed in the video, to lay over an edit as text.
+    pub async fn edit_captions(&self, url: &str) -> Result<Vec<Caption>, String> {
+        edit::captions(&self.inner, url).await
+    }
+
+    /// Saves an editor project under a name in `dir`, over one of the same name.
+    pub fn save_edit(&self, dir: &Path, name: &str, doc: &serde_json::Value) -> Result<SavedEdit, String> {
+        edit::save_project(dir, name, doc)
+    }
+
+    /// The editor projects saved in `dir`, the last saved first.
+    pub fn saved_edits(&self, dir: &Path) -> Vec<SavedEdit> {
+        edit::saved_projects(dir)
+    }
+
+    pub fn open_edit(&self, dir: &Path, name: &str) -> Result<serde_json::Value, String> {
+        edit::open_project(dir, name)
+    }
+
+    pub fn delete_edit(&self, dir: &Path, name: &str) -> Result<(), String> {
+        edit::delete_project(dir, name)
+    }
+
     /// What the app does with a link of a site it knows: lists its files
     /// for the user to pick from, or says why it cannot. `None` for any
     /// other link. Read from the link alone.
@@ -2458,7 +2507,7 @@ impl Inner {
             let _ = std::fs::write(&saved, tidied);
         }
         if std::fs::metadata(&saved).map(|m| m.len() > 0).unwrap_or(false) {
-            let own = scratch.map(|dir| dir.join(".rush-cookies.txt"));
+            let own = scratch.map(|dir| dir.join(media::SIGN_IN_COPY));
             let file = match own {
                 Some(copy) if std::fs::copy(&saved, &copy).is_ok() => copy,
                 _ => saved,

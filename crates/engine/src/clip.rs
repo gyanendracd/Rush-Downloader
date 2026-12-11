@@ -93,10 +93,17 @@ pub struct PreviewChunk {
 /// One stream the editor may ask pieces of.
 struct Playing {
     token: String,
-    url: String,
-    headers: Vec<(String, String)>,
+    origin: Origin,
     content_type: &'static str,
     total: Option<u64>,
+}
+
+/// Where a stream's bytes come from.
+enum Origin {
+    /// A site, read a piece at a time as the player asks.
+    Web { url: String, headers: Vec<(String, String)> },
+    /// A file on this computer the user added to a project (edit.rs).
+    File(std::path::PathBuf),
 }
 
 /// The streams of the videos opened last. The few before them are kept, as
@@ -106,12 +113,13 @@ fn playing() -> &'static Mutex<VecDeque<Playing>> {
     PLAYING.get_or_init(Default::default)
 }
 
-const KEPT: usize = 8;
+/// A project can hold many files and pictures, each with a stream of its own.
+const KEPT: usize = 64;
 /// The most one answer holds: a player asks "from here on" and is given
 /// this much, then asks again.
 const PIECE: u64 = 1024 * 1024;
 
-fn token() -> String {
+pub(crate) fn token() -> String {
     use ring::rand::SecureRandom;
     let mut bytes = [0u8; 16];
     ring::rand::SystemRandom::new().fill(&mut bytes).expect("the system's random numbers");
@@ -219,18 +227,71 @@ fn offer(format: &Value, picture: bool) -> Option<String> {
         .unwrap_or_default();
     let one = Playing {
         token: token(),
-        url: text(format, "url")?.to_string(),
-        headers,
+        origin: Origin::Web { url: text(format, "url")?.to_string(), headers },
         content_type: content_type(format, picture)?,
         total: format.get("filesize").and_then(|s| s.as_u64()).filter(|s| *s > 0),
     };
+    Some(keep(one))
+}
+
+fn keep(one: Playing) -> String {
     let token = one.token.clone();
     let mut kept = playing().lock().unwrap();
     kept.push_back(one);
     while kept.len() > KEPT {
         kept.pop_front();
     }
-    Some(token)
+    token
+}
+
+/// What a player is told a file on this computer is, by its extension.
+fn file_type(path: &std::path::Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "mp4" | "m4v" | "mov" => "video/mp4",
+        "webm" => "video/webm",
+        "mkv" => "video/x-matroska",
+        "ogv" => "video/ogg",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        "mp3" => "audio/mpeg",
+        "m4a" | "aac" => "audio/mp4",
+        "wav" => "audio/wav",
+        "ogg" | "oga" | "opus" => "audio/ogg",
+        "flac" => "audio/flac",
+        "weba" => "audio/webm",
+        _ => return None,
+    })
+}
+
+/// Makes a file the user added to a project one the editor's player can
+/// read; gives the name to ask with, or `None` for a kind of file a player
+/// here cannot show (it is still rendered, by FFmpeg).
+pub(crate) fn offer_file(path: &std::path::Path) -> Option<String> {
+    let content_type = file_type(path)?;
+    let total = std::fs::metadata(path).ok().filter(|m| m.is_file())?.len();
+    Some(keep(Playing { token: token(), origin: Origin::File(path.to_path_buf()), content_type, total: Some(total) }))
+}
+
+/// Reads a piece of a file on this computer.
+async fn file_chunk(path: &std::path::Path, start: u64, last: u64, content_type: &'static str, total: u64) -> Result<PreviewChunk, String> {
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+    let mut file = tokio::fs::File::open(path).await.map_err(|e| format!("the file could not be read: {e}"))?;
+    file.seek(std::io::SeekFrom::Start(start)).await.map_err(|e| format!("the file could not be read: {e}"))?;
+    let mut bytes = vec![0u8; (last - start + 1) as usize];
+    let mut filled = 0;
+    while filled < bytes.len() {
+        match file.read(&mut bytes[filled..]).await {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(e) => return Err(format!("the file could not be read: {e}")),
+        }
+    }
+    bytes.truncate(filled);
+    Ok(PreviewChunk { start, total: Some(total), content_type, bytes })
 }
 
 /// Looks a video page up for the editor.
@@ -260,20 +321,33 @@ fn whole_size(range: Option<&str>) -> Option<u64> {
     range?.rsplit('/').next()?.trim().parse().ok()
 }
 
-/// Reads a piece of a stream from its site.
+/// Reads a piece of a stream from its site, or from the user's file.
 pub(crate) async fn chunk(inner: &Arc<Inner>, token: &str, start: u64, end: Option<u64>) -> Result<PreviewChunk, String> {
-    let (url, headers, content_type, total) = {
+    let (from, content_type, total) = {
         let kept = playing().lock().unwrap();
         let one = kept.iter().find(|p| p.token == token).ok_or("This video is no longer open in the editor")?;
-        (one.url.clone(), one.headers.clone(), one.content_type, one.total)
+        let from = match &one.origin {
+            Origin::Web { url, headers } => Ok((url.clone(), headers.clone())),
+            Origin::File(path) => Err(path.clone()),
+        };
+        (from, one.content_type, one.total)
     };
     if total.is_some_and(|total| start >= total) {
         return Err("past the end of the stream".into());
     }
     let mut last = end.map_or(start + PIECE - 1, |end| end.min(start + PIECE - 1));
+    // A picture is asked for whole, not a piece at a time as a player asks:
+    // it is given whole.
+    if content_type.starts_with("image/") && end.is_none() && start == 0 {
+        last = total.map_or(last, |total| total.saturating_sub(1).min(64 * PIECE));
+    }
     if let Some(total) = total {
         last = last.min(total - 1);
     }
+    let (url, headers) = match from {
+        Ok(web) => web,
+        Err(path) => return file_chunk(&path, start, last, content_type, total.unwrap_or(0)).await,
+    };
     let client = inner.client()?;
     let mut tries = 0;
     let answer = loop {

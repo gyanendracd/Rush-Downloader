@@ -10281,15 +10281,20 @@ img.ig-face {
   color: var(--accent);
 }
 
+/* ---------- editor ----------
+ * Clips on a timeline under a preview, a panel of changes beside it
+ * (src/Editor.tsx, EditorPanels.tsx, EditorTimeline.tsx). */
+
 .page-editor {
   overflow-y: auto;
 }
 
 .editor {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  width: min(820px, 100%);
+  width: min(1240px, 100%);
   margin: 0 auto;
   padding-bottom: 8px;
 }
@@ -10301,8 +10306,17 @@ img.ig-face {
   line-height: 1.55;
 }
 
+/* adding: a link box, and the button for files of one's own */
+.editor-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .editor-open {
   display: flex;
+  flex: 1;
+  min-width: 260px;
   gap: 8px;
 }
 
@@ -10311,13 +10325,25 @@ img.ig-face {
   background: var(--surface);
 }
 
-.editor-open .btn {
+.editor-add .btn {
   height: 38px;
 }
 
 .editor .note {
   max-width: none;
   margin: 0;
+}
+
+.editor-error {
+  white-space: pre-line;
+}
+
+.editor-busy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 12.5px;
 }
 
 .editor-empty {
@@ -10329,66 +10355,681 @@ img.ig-face {
   color: var(--text-3);
 }
 
-.editor-name {
-  overflow: hidden;
-  margin: 4px 0 0;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* the preview beside the panel; the panel scrolls inside the stage's height */
+.editor-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 330px;
+  grid-template-rows: min(50vh, 520px);
+  gap: 12px;
 }
 
-/* the player: a dark stage whatever the theme, as a video's own edge is */
+.editor-view {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* the stage: dark whatever the theme, as a video's own edge is */
 .editor-stage {
   position: relative;
   display: grid;
+  flex: 1;
   place-items: center;
+  min-height: 200px;
   overflow: hidden;
-  width: 100%;
-  height: min(46vh, 430px);
-  min-height: 190px;
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
   background: #0b0c0f;
 }
 
-/* the whole picture, whatever its shape, inside the stage */
-.editor-stage video,
-.editor-stage img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
+/* the frame, at the export's shape: the canvas the clip is drawn on, the text and stickers over it */
+.editor-frame {
+  position: relative;
+  overflow: hidden;
+  user-select: none;
 }
 
-.editor-stage video {
+.editor-frame canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
   cursor: pointer;
 }
 
-.editor-blank {
-  width: 100%;
-  height: 100%;
+.editor-text {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  white-space: pre;
+  cursor: move;
+  touch-action: none;
 }
 
-.editor-opening {
+.editor-text span {
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.editor-sticker {
   position: absolute;
-  inset: auto 0 0;
+  height: auto;
+  transform: translate(-50%, -50%);
+  cursor: move;
+  touch-action: none;
+}
+
+.editor-text.is-selected,
+.editor-sticker.is-selected {
+  outline: 1px dashed rgba(255, 255, 255, 0.85);
+  outline-offset: 4px;
+}
+
+/* the whole video fading in from black and out to it, text and stickers included */
+.editor-fade {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* while a voice-over is recorded */
+.editor-recording {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: var(--r-pill);
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.editor-recording::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--err-solid);
+}
+
+/* selected, but not on screen at the playhead: shown faintly, to place it */
+.editor-sticker.is-off {
+  filter: opacity(0.45);
+}
+
+.editor-note {
+  margin: 6px 2px 0;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+/* the players the canvas draws from: in the page, as a hidden one would not decode, but not seen */
+.editor-media {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 2px;
+  height: 2px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.editor-media video {
+  width: 2px;
+  height: 2px;
+}
+
+/* ---------- the side panel ---------- */
+.editor-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+/* eight tabs, in two even rows of four */
+.ep-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  padding: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ep-tabs button {
+  overflow: hidden;
+  height: 28px;
+  padding: 0 4px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.ep-tabs button:hover {
+  color: var(--text);
+}
+
+.ep-tabs button.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.ep-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: 14px;
+  overflow-y: auto;
+}
+
+.ep-empty,
+.ep-hint {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ep-name {
+  overflow: hidden;
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ep-heading {
+  margin: 4px 0 -4px;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.ep-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ep-label {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.ep-field input[type="text"],
+.ep-words {
+  width: 100%;
+  background: var(--surface);
+}
+
+.ep-words {
+  min-height: 66px;
+  resize: vertical;
+  font-size: 14px;
+}
+
+.ep-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.ep-chips {
+  margin-top: 0;
+}
+
+.ep-time {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.ep-time input {
+  width: 92px;
+  height: 32px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ep-length {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 0 2px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.ep-length strong {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.ep-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.ep-slider-head {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-2);
+  font-weight: 550;
+}
+
+.ep-slider-value {
+  min-width: 38px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.ep-volume {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+.ep-volume input[type="range"] {
+  flex: 1;
+}
+
+.ep-bold {
+  font-weight: 800;
+}
+
+.ep-add,
+.ep-go,
+.ep-remove,
+.ep-part {
+  align-self: flex-start;
+}
+
+.ep-toggle {
+  align-items: center;
+}
+
+/* a filter: a sample of the clip's own picture, coloured as the filter colours it */
+.ep-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ep-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.ep-filter-sample {
+  aspect-ratio: 16 / 10;
+  border: 2px solid transparent;
+  border-radius: var(--r-sm);
+  background: linear-gradient(135deg, #f4a259, #5b8e7d 55%, #2f7dfc) center / cover;
+}
+
+.ep-filter:hover .ep-filter-sample {
+  border-color: var(--border);
+}
+
+.ep-filter.is-on {
+  color: var(--accent);
+}
+
+.ep-filter.is-on .ep-filter-sample {
+  border-color: var(--accent-solid);
+}
+
+/* a transition: a small drawing of how one clip gives way to the next */
+.ep-transitions {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px;
+}
+
+.ep-transition {
+  --one: #f4a259;
+  --two: #2f7dfc;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 550;
+  text-align: start;
+  cursor: pointer;
+}
+
+.ep-transition-mark {
+  aspect-ratio: 16 / 9;
+  border: 2px solid transparent;
+  border-radius: var(--r-sm);
+  background: linear-gradient(90deg, var(--one) 49%, var(--surface) 49% 51%, var(--two) 51%);
+}
+
+.ep-transition-mark.is-fade {
+  background: linear-gradient(90deg, var(--one) 15%, var(--two) 85%);
+}
+
+.ep-transition-mark.is-black {
+  background: linear-gradient(90deg, var(--one) 10%, #000 50%, var(--two) 90%);
+}
+
+.ep-transition-mark.is-white {
+  background: linear-gradient(90deg, var(--one) 10%, #fff 50%, var(--two) 90%);
+}
+
+.ep-transition-mark.is-wipeleft,
+.ep-transition-mark.is-slideleft {
+  background: linear-gradient(90deg, var(--one) 62%, var(--two) 62%);
+}
+
+.ep-transition-mark.is-wiperight,
+.ep-transition-mark.is-slideright {
+  background: linear-gradient(90deg, var(--two) 38%, var(--one) 38%);
+}
+
+/* a slide moves both pictures: a thin gap shows where they meet */
+.ep-transition-mark.is-slideleft {
+  background: linear-gradient(90deg, var(--one) 58%, rgba(0, 0, 0, 0.5) 58% 62%, var(--two) 62%);
+}
+
+.ep-transition-mark.is-slideright {
+  background: linear-gradient(90deg, var(--two) 38%, rgba(0, 0, 0, 0.5) 38% 42%, var(--one) 42%);
+}
+
+.ep-transition-mark.is-slideup {
+  background: linear-gradient(180deg, var(--one) 55%, rgba(0, 0, 0, 0.5) 55% 60%, var(--two) 60%);
+}
+
+.ep-transition-mark.is-circle {
+  background: radial-gradient(circle, var(--two) 0 38%, var(--one) 40%);
+}
+
+.ep-transition-mark.is-zoom {
+  background: radial-gradient(circle, var(--one) 0 12%, color-mix(in srgb, var(--one) 55%, var(--two)) 36%, var(--two) 70%);
+}
+
+.ep-transition:hover .ep-transition-mark {
+  border-color: var(--border);
+}
+
+.ep-transition.is-on {
+  color: var(--accent);
+}
+
+.ep-transition.is-on .ep-transition-mark {
+  border-color: var(--accent-solid);
+}
+
+/* music and voice-overs: the two ways to add one, then a line for each */
+.ep-sound-add {
+  flex-wrap: wrap;
+}
+
+.btn.ep-recording {
+  border-color: var(--err-solid);
+  color: var(--err);
+  font-variant-numeric: tabular-nums;
+}
+
+.btn.ep-recording svg {
+  color: var(--err);
+  fill: currentColor;
+}
+
+.ep-sounds {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ep-sound {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.ep-sound svg {
+  flex: none;
+  color: var(--text-2);
+}
+
+.ep-sound:hover {
+  background: var(--hover);
+}
+
+.ep-sound.is-on {
+  border-color: var(--accent-solid);
+  background: var(--accent-soft);
+}
+
+.ep-sound-name {
+  flex: 1;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ep-sound-time {
+  flex: none;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* the frame's shapes, each with a small mark of its own shape */
+.ep-shapes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 6px;
+}
+
+.ep-shape {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.ep-shape.is-on {
+  border-color: var(--accent-solid);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.ep-shape-mark {
+  flex: none;
+  height: 14px;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+}
+
+.ep-shape-mark.is-source {
+  width: 14px;
+  border-style: dashed;
+}
+
+.ep-shape-mark.is-9x16 {
+  width: 8px;
+}
+
+.ep-shape-mark.is-1x1 {
+  width: 14px;
+}
+
+.ep-shape-mark.is-4x5 {
+  width: 11px;
+}
+
+.ep-shape-mark.is-16x9 {
+  width: 22px;
+  height: 12px;
+}
+
+.ep-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ep-swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.ep-swatch.is-on {
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent-solid);
+}
+
+/* no band: white with a stroke through it */
+.ep-swatch.is-none {
+  background: linear-gradient(to top right, transparent 45%, var(--err) 45%, var(--err) 55%, transparent 55%), #fff;
+}
+
+.ep-colour {
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  background: none;
+  cursor: pointer;
+}
+
+.ep-summary {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ep-progress {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 26px 16px 14px;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.72), transparent);
-  color: #fff;
   font-size: 12.5px;
 }
 
-.editor-controls {
+.ep-progress .btn {
+  align-self: flex-start;
+}
+
+.ep-done {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--inset);
+  font-size: 12.5px;
+}
+
+.ep-done-name {
+  overflow: hidden;
+  flex: 1 1 100%;
+  color: var(--ok);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- the timeline ---------- */
+.timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.timeline-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.timeline-gap {
+  width: 8px;
 }
 
 .editor-clock {
@@ -10403,32 +11044,240 @@ img.ig-face {
   font-weight: 600;
 }
 
-/* the timeline: the whole video as a bar, the chosen part filled, a handle at each end */
-.editor-timeline {
-  padding: 0 9px;
+.timeline-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 4px;
 }
 
-.clip-track {
+.timeline-inner {
   position: relative;
-  height: 44px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  background: var(--track);
+}
+
+.tl-ruler {
+  position: relative;
+  height: 22px;
   cursor: pointer;
   touch-action: none;
 }
 
-.clip-chosen {
+.tl-mark {
   position: absolute;
-  inset-block: -1px;
-  border-block: 2px solid var(--accent-solid);
-  background: var(--accent-soft);
+  bottom: 4px;
+  padding-inline-start: 4px;
+  border-inline-start: 1px solid var(--border);
+  color: var(--text-3);
+  font-size: 10.5px;
+  line-height: 12px;
+  font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
 
-.clip-playhead {
+.tl-track {
+  position: relative;
+  touch-action: none;
+}
+
+.tl-track.is-clips {
+  height: 58px;
+}
+
+.tl-track.is-overlays {
+  min-height: 32px;
+  border-top: 1px solid var(--border);
+}
+
+/* a clip: as wide as it lasts, its picture along it */
+.tl-clip {
   position: absolute;
-  inset-block: -5px;
+  inset-block: 3px;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background-color: color-mix(in srgb, var(--accent-solid) 30%, #1c1e24);
+  background-position: left center;
+  background-repeat: repeat-x;
+  background-size: auto 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.tl-clip.is-selected {
+  border-color: var(--accent-solid);
+  box-shadow: inset 0 0 0 1px var(--accent-solid);
+}
+
+.tl-clip.is-dragging {
+  z-index: 2;
+  opacity: 0.85;
+  cursor: grabbing;
+}
+
+.tl-clip-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 6px;
+  overflow: hidden;
+  background: linear-gradient(to right, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0.3));
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.tl-clip-label svg {
+  flex: none;
+}
+
+.tl-clip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tl-handle {
+  position: absolute;
+  inset-block: 0;
+  width: 10px;
+  background: var(--accent-solid);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.tl-handle.is-start {
+  left: 0;
+}
+
+.tl-handle.is-end {
+  right: 0;
+}
+
+.tl-handle::after {
+  content: "";
+  position: absolute;
+  inset: 18px 4px;
+  border-radius: 1px;
+  background: var(--on-accent);
+}
+
+/* the button on each joint between two clips, for the transition there */
+.tl-joint {
+  position: absolute;
+  top: 50%;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  color: var(--text-2);
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+}
+
+.tl-joint:hover {
+  color: var(--text);
+  border-color: var(--text-2);
+}
+
+.tl-joint.is-set {
+  border-color: var(--accent-solid);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.tl-joint.is-selected {
+  box-shadow: 0 0 0 2px var(--accent-solid);
+}
+
+/* where a clip being moved would land */
+.tl-drop {
+  position: absolute;
+  inset-block: 0;
+  width: 3px;
+  margin-inline-start: -1px;
+  border-radius: 2px;
+  background: var(--accent-solid);
+  pointer-events: none;
+}
+
+/* text and stickers: a bar each, on as many lanes as they overlap */
+.tl-bar {
+  --lane: #a35cf0;
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 10px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--lane) 55%, transparent);
+  border-radius: var(--r-xs);
+  background: color-mix(in srgb, var(--lane) 18%, transparent);
+  color: color-mix(in srgb, var(--lane) 80%, var(--text));
+  font-size: 11px;
+  font-weight: 600;
+  cursor: grab;
+  touch-action: none;
+}
+
+.tl-bar.is-sticker {
+  --lane: #1f9d57;
+}
+
+.tl-bar.is-sound {
+  --lane: #d9822b;
+}
+
+.tl-bar.is-voice {
+  --lane: #e5484d;
+}
+
+.tl-bar.is-selected {
+  border-color: var(--lane);
+  background: color-mix(in srgb, var(--lane) 32%, transparent);
+}
+
+.tl-bar-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tl-bar svg {
+  flex: none;
+}
+
+.tl-bar-edge {
+  position: absolute;
+  inset-block: 0;
+  width: 7px;
+  cursor: ew-resize;
+}
+
+.tl-bar-edge.is-start {
+  left: 0;
+}
+
+.tl-bar-edge.is-end {
+  right: 0;
+}
+
+.tl-bar.is-selected .tl-bar-edge {
+  background: color-mix(in srgb, var(--lane) 55%, transparent);
+}
+
+.tl-playhead {
+  position: absolute;
+  top: 4px;
+  bottom: 0;
   width: 2px;
   margin-inline-start: -1px;
   border-radius: 1px;
@@ -10436,142 +11285,31 @@ img.ig-face {
   pointer-events: none;
 }
 
-.clip-handle {
-  position: absolute;
-  inset-block: -1px;
-  width: 14px;
-  padding: 0;
-  border: 0;
-  background: var(--accent-solid);
-  cursor: ew-resize;
-  touch-action: none;
-}
-
-/* each handle sits outside the part it bounds, so a short clip's two never overlap */
-.clip-handle.is-start {
-  margin-inline-start: -14px;
-  border-radius: var(--r-sm) 0 0 var(--r-sm);
-}
-
-.clip-handle.is-end {
-  border-radius: 0 var(--r-sm) var(--r-sm) 0;
-}
-
-.clip-handle::after {
+.tl-playhead::before {
   content: "";
   position: absolute;
-  inset: 13px 6px;
-  border-radius: 1px;
-  background: var(--on-accent);
-  opacity: 0.9;
+  top: -4px;
+  left: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text);
 }
 
-.clip-handle:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
+@media (max-width: 980px) {
+  .editor-work {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: min(52vh, 460px) auto;
+  }
 
-.clip-scale {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 6px;
-  color: var(--text-3);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.editor-part {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px;
-}
-
-.editor-time {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  color: var(--text-2);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.editor-time input {
-  width: 118px;
-  height: 34px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.editor-length {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0 0 0 4px;
-  color: var(--text-2);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.editor-length strong {
-  display: flex;
-  align-items: center;
-  height: 34px;
-  color: var(--text);
-  font-size: 15px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
-
-.editor-output {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 12px 14px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  background: var(--surface);
-}
-
-.editor-output .video-choices {
-  margin-top: 0;
-}
-
-.editor-exact {
-  align-items: flex-start;
-}
-
-.editor-exact .toggle-dot {
-  margin-top: 1px;
-}
-
-.editor-exact small {
-  display: block;
-  margin-top: 2px;
-  color: var(--text-2);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.5;
-}
-
-.editor-go {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 14px;
-}
-
-.editor-summary {
-  color: var(--text-2);
-  font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
+  .editor-panel {
+    max-height: 520px;
+  }
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .clip-chosen {
-    background: color-mix(in srgb, var(--accent-solid) 26%, transparent);
+  .tl-bar {
+    background: color-mix(in srgb, var(--lane) 26%, var(--bg));
   }
 }
 

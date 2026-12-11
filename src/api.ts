@@ -292,6 +292,179 @@ export interface ClipSource {
   audio: string | null;
 }
 
+/** Where a clip of an Editor project comes from. "sound": a file with sound
+ *  and no picture, which goes on the sound track, never on the timeline. */
+export type ClipKind = "link" | "file" | "image" | "sound";
+
+/** A clip's colour: a named filter (one of `FILTERS` in editing.ts, or ""), then the adjustments. */
+export interface EditLook {
+  filter: string;
+  /** Multipliers, 1 as it was. */
+  brightness: number;
+  contrast: number;
+  saturation: number;
+  /** -1 to 1: warmer above 0, cooler below. */
+  warmth: number;
+}
+
+/** One clip of a project, as the engine renders it (edit.rs). */
+export interface EditClip {
+  kind: ClipKind;
+  /** The video page's link, or the file's path. */
+  source: string;
+  /** The part of the source used; a picture uses 0 to its time on screen. */
+  start_ms: number;
+  end_ms: number;
+  /** 0.25 to 4. */
+  speed: number;
+  /** 0 to 2. */
+  volume: number;
+  muted: boolean;
+  /** Quarter turns clockwise. */
+  rotate: 0 | 90 | 180 | 270;
+  flip_h: boolean;
+  flip_v: boolean;
+  look: EditLook;
+  /** How it gives way to the next clip; null cuts straight to it. */
+  transition: EditTransition | null;
+  /** A slow zoom or pan across the clip, from one view to another; null for none. */
+  motion: EditMotion | null;
+  /** Plays backwards (at most `REVERSE_LONGEST` in editing.ts). */
+  reverse: boolean;
+  /** Holds the picture at `start_ms` until `end_ms`, without sound. */
+  freeze: boolean;
+}
+
+/** What part of the frame shows: `zoom` times closer (1 to 4), centred on `x`, `y` (shares of the frame). */
+export interface EditView {
+  zoom: number;
+  x: number;
+  y: number;
+}
+
+export interface EditMotion {
+  from: EditView;
+  to: EditView;
+}
+
+/** A video over the video (picture-in-picture), its sound mixed in. */
+export interface EditVideoLayer {
+  kind: "link" | "file";
+  source: string;
+  /** Where in the source it starts playing from. */
+  from_ms: number;
+  /** When it shows, on the finished video. */
+  start_ms: number;
+  end_ms: number;
+  /** Its middle, as shares of the frame. */
+  x: number;
+  y: number;
+  /** Its width as a share of the frame's. */
+  width: number;
+  volume: number;
+  muted: boolean;
+  /** A thin white frame around it. */
+  border: boolean;
+}
+
+/** A line of a video's subtitles, timed in that video. */
+export interface EditCaption {
+  start_ms: number;
+  end_ms: number;
+  text: string;
+}
+
+/** An Editor project saved under a name. */
+export interface SavedEdit {
+  name: string;
+  /** When it was last saved, in milliseconds since 1970. */
+  saved_ms: number;
+}
+
+/** One of `TRANSITIONS` in editing.ts, overlapping two clips for `ms`. */
+export interface EditTransition {
+  kind: string;
+  ms: number;
+}
+
+/** Music or a voice-over under the video. */
+export interface EditSound {
+  path: string;
+  /** When it plays, on the finished video. */
+  start_ms: number;
+  end_ms: number;
+  /** Where in the file it starts from. */
+  from_ms: number;
+  /** 0 to 2. */
+  volume: number;
+  fade_in_ms: number;
+  fade_out_ms: number;
+}
+
+/** Words over the video, timed on the finished video. */
+export interface EditText {
+  text: string;
+  start_ms: number;
+  end_ms: number;
+  /** The middle of the text, as shares of the frame. */
+  x: number;
+  y: number;
+  /** Letters' size as a share of the frame's height. */
+  size: number;
+  /** "#rrggbb". */
+  color: string;
+  /** A band behind each line, or none for a soft shadow. */
+  background: string | null;
+  font: "sans" | "serif" | "mono" | "display" | "script";
+  bold: boolean;
+  fade: boolean;
+}
+
+/** A picture laid over the video. */
+export interface EditImage {
+  path: string;
+  start_ms: number;
+  end_ms: number;
+  x: number;
+  y: number;
+  /** Its width as a share of the frame's. */
+  width: number;
+  opacity: number;
+}
+
+export type EditAspect = "source" | "9:16" | "1:1" | "4:5" | "16:9";
+
+export interface EditProject {
+  /** The finished file's name, without its extension. */
+  name: string;
+  clips: EditClip[];
+  texts: EditText[];
+  images: EditImage[];
+  sounds: EditSound[];
+  /** Videos over the video, under the stickers and text. */
+  overlays: EditVideoLayer[];
+  canvas: { aspect: EditAspect; fit: "fit" | "fill" | "blur"; background: string };
+  /** `size`: the frame's shorter side in pixels. */
+  export: { size: number; fps: number; format: "mp4" | "mp3" };
+  /** The whole video rises from black at its start and falls back at its end over these; 0 for not. */
+  fade_in_ms: number;
+  fade_out_ms: number;
+}
+
+/** A video, picture or sound file on this computer, as the Editor adds it. */
+export interface EditMedia {
+  kind: ClipKind;
+  path: string;
+  name: string;
+  /** None for a picture. */
+  duration_ms: number | null;
+  width: number | null;
+  height: number | null;
+  has_audio: boolean;
+  /** What the player reads it from (see `api.previewUrl`); null for a kind it cannot show. */
+  stream: string | null;
+}
+
 export interface NewDownload {
   url: string;
   media: MediaOptions;
@@ -949,6 +1122,26 @@ export const api = {
   clipSource: (url: string) => invoke<ClipSource>("clip_source", { url }),
   /** The address the Editor's player reads one of those streams from. */
   previewUrl: (stream: string) => convertFileSrc(stream, "rushpreview"),
+  /** Looks at a video or picture on this computer for an Editor project; it can be played from then on. */
+  editMedia: (path: string) => invoke<EditMedia>("edit_media", { path }),
+  /** Renders a project into the downloads folder; resolves with the finished file's path. One at a time. */
+  renderEdit: (project: EditProject) => invoke<string>("render_edit", { project }),
+  /** How far along the render is, 0 to 1. */
+  onEditProgress: (cb: (at: number) => void) => listen<number>("edit-progress", (e) => cb(e.payload)),
+  cancelRender: () => invoke<void>("cancel_render"),
+  /** Plays, or shows in its folder, a file the Editor rendered. */
+  openRender: (path: string) => invoke<void>("open_render", { path }),
+  revealRender: (path: string) => invoke<void>("reveal_render", { path }),
+  /** Keeps a voice-over recorded in the Editor; the recording's bytes go as they are. */
+  saveVoice: (recorded: Uint8Array) => invoke<EditMedia>("save_voice", recorded),
+  /** A video page's subtitles, timed in the video, to lay over an edit as captions. */
+  editCaptions: (url: string) => invoke<EditCaption[]>("edit_captions", { url }),
+  /** Saves the Editor's project under a name (over one of the same name), in the app's own folder. */
+  saveEdit: (name: string, doc: unknown) => invoke<SavedEdit>("save_edit", { name, doc }),
+  /** The saved projects, the last saved first. */
+  savedEdits: () => invoke<SavedEdit[]>("saved_edits"),
+  openEdit: (name: string) => invoke<unknown>("open_edit", { name }),
+  deleteEdit: (name: string) => invoke<void>("delete_edit", { name }),
   /** The profile a link points at, or null for any other link. */
   profileOf: (url: string) => invoke<ProfileRef | null>("profile_of", { url }),
   /** Whether a page is a whole collection (someone's videos, photos or tracks)
